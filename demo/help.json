@@ -1,0 +1,635 @@
+[
+{
+"lines": [
+{
+"speaker": "",
+"text": "ようこそ、たびのひと。",
+"words": [
+{
+"t": "ようこそ",
+"k": "ようこそ",
+"r": "ようこそ",
+"c": true,
+"d": "ようこそ",
+"en": "welcome",
+"fr": "bienvenue"
+},
+{
+"t": "、",
+"k": "、",
+"r": "、",
+"c": false,
+"d": "、",
+"en": "",
+"fr": ""
+},
+{
+"t": "たびのひと",
+"k": "旅の人",
+"r": "たびのひと",
+"c": true,
+"d": "旅人",
+"en": "traveller",
+"fr": "voyageur"
+},
+{
+"t": "。",
+"k": "。",
+"r": "。",
+"c": false,
+"d": "。",
+"en": "",
+"fr": ""
+}
+],
+"en": "Welcome, traveller.",
+"fr": "Bienvenue, voyageur.",
+"note": "",
+"note_fr": ""
+},
+{
+"speaker": "",
+"text": "ここはヨミのむらです。",
+"words": [
+{
+"t": "ここ",
+"k": "ここ",
+"r": "ここ",
+"c": true,
+"d": "ここ",
+"en": "here, this place",
+"fr": "ici"
+},
+{
+"t": "は",
+"k": "は",
+"r": "は",
+"c": false,
+"d": "は",
+"en": "",
+"fr": ""
+},
+{
+"t": "ヨミ",
+"k": "ヨミ",
+"r": "ヨミ",
+"c": false,
+"d": "ヨミ",
+"en": "",
+"fr": ""
+},
+{
+"t": "の",
+"k": "の",
+"r": "の",
+"c": false,
+"d": "の",
+"en": "",
+"fr": ""
+},
+{
+"t": "むら",
+"k": "村",
+"r": "むら",
+"c": true,
+"d": "村",
+"en": "village",
+"fr": "village"
+},
+{
+"t": "です",
+"k": "です",
+"r": "です",
+"c": false,
+"d": "です",
+"en": "",
+"fr": ""
+},
+{
+"t": "。",
+"k": "。",
+"r": "。",
+"c": false,
+"d": "。",
+"en": "",
+"fr": ""
+}
+],
+"en": "This is the village of Yomi.",
+"fr": "Voici le village de Yomi.",
+"note": "",
+"note_fr": ""
+}
+],
+"langs": [
+"en",
+"fr"
+]
+},
+{
+"lines": [
+{
+"speaker": "",
+"text": "むらのきたにどうくつがある。",
+"words": [
+{
+"t": "むら",
+"k": "村",
+"r": "むら",
+"c": true,
+"d": "村",
+"en": "village",
+"fr": "village"
+},
+{
+"t": "の",
+"k": "の",
+"r": "の",
+"c": false,
+"d": "の",
+"en": "",
+"fr": ""
+},
+{
+"t": "きた",
+"k": "北",
+"r": "きた",
+"c": true,
+"d": "北",
+"en": "north",
+"fr": "nord"
+},
+{
+"t": "に",
+"k": "に",
+"r": "に",
+"c": false,
+"d": "に",
+"en": "",
+"fr": ""
+},
+{
+"t": "どうくつ",
+"k": "洞窟",
+"r": "どうくつ",
+"c": true,
+"d": "洞窟",
+"en": "cave",
+"fr": "grotte"
+},
+{
+"t": "が",
+"k": "が",
+"r": "が",
+"c": false,
+"d": "が",
+"en": "",
+"fr": ""
+},
+{
+"t": "ある",
+"k": "ある",
+"r": "ある",
+"c": true,
+"d": "ある",
+"en": "there is",
+"fr": "il y a"
+},
+{
+"t": "。",
+"k": "。",
+"r": "。",
+"c": false,
+"d": "。",
+"en": "",
+"fr": ""
+}
+],
+"en": "There is a cave north of the village.",
+"fr": "Il y a une grotte au nord du village.",
+"note": "",
+"note_fr": ""
+}
+],
+"langs": [
+"en",
+"fr"
+]
+},
+{
+"lines": [
+{
+"speaker": "",
+"text": "でもよるはあぶないから、あさまでまちなさい。",
+"words": [
+{
+"t": "でも",
+"k": "でも",
+"r": "でも",
+"c": false,
+"d": "でも",
+"en": "",
+"fr": ""
+},
+{
+"t": "よる",
+"k": "夜",
+"r": "よる",
+"c": true,
+"d": "夜",
+"en": "night",
+"fr": "nuit"
+},
+{
+"t": "は",
+"k": "は",
+"r": "は",
+"c": false,
+"d": "は",
+"en": "",
+"fr": ""
+},
+{
+"t": "あぶない",
+"k": "危ない",
+"r": "あぶない",
+"c": true,
+"d": "危ない",
+"en": "dangerous",
+"fr": "dangereux"
+},
+{
+"t": "から",
+"k": "から",
+"r": "から",
+"c": false,
+"d": "から",
+"en": "",
+"fr": ""
+},
+{
+"t": "、",
+"k": "、",
+"r": "、",
+"c": false,
+"d": "、",
+"en": "",
+"fr": ""
+},
+{
+"t": "あさ",
+"k": "朝",
+"r": "あさ",
+"c": true,
+"d": "朝",
+"en": "morning",
+"fr": "matin"
+},
+{
+"t": "まで",
+"k": "まで",
+"r": "まで",
+"c": false,
+"d": "まで",
+"en": "",
+"fr": ""
+},
+{
+"t": "まちなさい",
+"k": "待ちなさい",
+"r": "まちなさい",
+"c": true,
+"d": "待つ",
+"en": "wait (firm, kind order)",
+"fr": "attends (ordre ferme mais bienveillant)"
+},
+{
+"t": "。",
+"k": "。",
+"r": "。",
+"c": false,
+"d": "。",
+"en": "",
+"fr": ""
+}
+],
+"en": "But the night is dangerous, so wait until morning.",
+"fr": "Mais la nuit est dangereuse, alors attends le matin.",
+"note": "",
+"note_fr": ""
+}
+],
+"langs": [
+"en",
+"fr"
+]
+},
+{
+"lines": [
+{
+"speaker": "ねこ",
+"text": "おなかがすいたニャ！",
+"words": [
+{
+"t": "おなか",
+"k": "お腹",
+"r": "おなか",
+"c": true,
+"d": "お腹",
+"en": "stomach",
+"fr": "ventre"
+},
+{
+"t": "が",
+"k": "が",
+"r": "が",
+"c": false,
+"d": "が",
+"en": "",
+"fr": ""
+},
+{
+"t": "すいた",
+"k": "空いた",
+"r": "すいた",
+"c": true,
+"d": "空く",
+"en": "became empty (I am hungry)",
+"fr": "s’est vidé (j’ai faim)"
+},
+{
+"t": "ニャ",
+"k": "ニャ",
+"r": "ニャ",
+"c": false,
+"d": "ニャ",
+"en": "",
+"fr": ""
+},
+{
+"t": "！",
+"k": "！",
+"r": "！",
+"c": false,
+"d": "！",
+"en": "",
+"fr": ""
+}
+],
+"en": "I’m hungry, meow!",
+"fr": "J’ai faim, miaou !",
+"note": "",
+"note_fr": ""
+},
+{
+"speaker": "ねこ",
+"text": "さかなをくれニャ。",
+"words": [
+{
+"t": "さかな",
+"k": "魚",
+"r": "さかな",
+"c": true,
+"d": "魚",
+"en": "fish",
+"fr": "poisson"
+},
+{
+"t": "を",
+"k": "を",
+"r": "を",
+"c": false,
+"d": "を",
+"en": "",
+"fr": ""
+},
+{
+"t": "くれ",
+"k": "くれ",
+"r": "くれ",
+"c": true,
+"d": "くれる",
+"en": "give me (blunt)",
+"fr": "donne-moi (brusque)"
+},
+{
+"t": "ニャ",
+"k": "ニャ",
+"r": "ニャ",
+"c": false,
+"d": "ニャ",
+"en": "",
+"fr": ""
+},
+{
+"t": "。",
+"k": "。",
+"r": "。",
+"c": false,
+"d": "。",
+"en": "",
+"fr": ""
+}
+],
+"en": "Give me fish, meow.",
+"fr": "Donne-moi du poisson, miaou.",
+"note": "ニャ is just how cats talk in games, and くれ is blunt: don’t copy it with strangers.",
+"note_fr": "ニャ est la façon de parler des chats dans les jeux, et くれ est brusque : à éviter avec des inconnus."
+}
+],
+"langs": [
+"en",
+"fr"
+]
+},
+{
+"lines": [
+{
+"speaker": "",
+"text": "たからばこをあけた！",
+"words": [
+{
+"t": "たからばこ",
+"k": "宝箱",
+"r": "たからばこ",
+"c": true,
+"d": "宝箱",
+"en": "treasure chest",
+"fr": "coffre au trésor"
+},
+{
+"t": "を",
+"k": "を",
+"r": "を",
+"c": false,
+"d": "を",
+"en": "",
+"fr": ""
+},
+{
+"t": "あけた",
+"k": "開けた",
+"r": "あけた",
+"c": true,
+"d": "開ける",
+"en": "opened",
+"fr": "a ouvert"
+},
+{
+"t": "！",
+"k": "！",
+"r": "！",
+"c": false,
+"d": "！",
+"en": "",
+"fr": ""
+}
+],
+"en": "You opened the treasure chest!",
+"fr": "Tu as ouvert le coffre !",
+"note": "",
+"note_fr": ""
+},
+{
+"speaker": "",
+"text": "ふるいかぎをてにいれた。",
+"words": [
+{
+"t": "ふるい",
+"k": "古い",
+"r": "ふるい",
+"c": true,
+"d": "古い",
+"en": "old",
+"fr": "vieux, vieille"
+},
+{
+"t": "かぎ",
+"k": "鍵",
+"r": "かぎ",
+"c": true,
+"d": "鍵",
+"en": "key",
+"fr": "clé"
+},
+{
+"t": "を",
+"k": "を",
+"r": "を",
+"c": false,
+"d": "を",
+"en": "",
+"fr": ""
+},
+{
+"t": "てにいれた",
+"k": "手に入れた",
+"r": "てにいれた",
+"c": true,
+"d": "手に入れる",
+"en": "obtained",
+"fr": "a obtenu"
+},
+{
+"t": "。",
+"k": "。",
+"r": "。",
+"c": false,
+"d": "。",
+"en": "",
+"fr": ""
+}
+],
+"en": "You got an old key.",
+"fr": "Tu as obtenu une vieille clé.",
+"note": "",
+"note_fr": ""
+}
+],
+"langs": [
+"en",
+"fr"
+]
+},
+{
+"lines": [
+{
+"speaker": "",
+"text": "さあ、ぼうけんのはじまりだ！",
+"words": [
+{
+"t": "さあ",
+"k": "さあ",
+"r": "さあ",
+"c": false,
+"d": "さあ",
+"en": "",
+"fr": ""
+},
+{
+"t": "、",
+"k": "、",
+"r": "、",
+"c": false,
+"d": "、",
+"en": "",
+"fr": ""
+},
+{
+"t": "ぼうけん",
+"k": "冒険",
+"r": "ぼうけん",
+"c": true,
+"d": "冒険",
+"en": "adventure",
+"fr": "aventure"
+},
+{
+"t": "の",
+"k": "の",
+"r": "の",
+"c": false,
+"d": "の",
+"en": "",
+"fr": ""
+},
+{
+"t": "はじまり",
+"k": "始まり",
+"r": "はじまり",
+"c": true,
+"d": "始まり",
+"en": "beginning",
+"fr": "début"
+},
+{
+"t": "だ",
+"k": "だ",
+"r": "だ",
+"c": false,
+"d": "だ",
+"en": "",
+"fr": ""
+},
+{
+"t": "！",
+"k": "！",
+"r": "！",
+"c": false,
+"d": "！",
+"en": "",
+"fr": ""
+}
+],
+"en": "Now the adventure begins!",
+"fr": "Allez, l’aventure commence !",
+"note": "",
+"note_fr": ""
+}
+],
+"langs": [
+"en",
+"fr"
+]
+}
+]

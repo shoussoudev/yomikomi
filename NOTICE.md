@@ -1,0 +1,6 @@
+# Third-party parts
+- `cores/snes9x_libretro.*`: Snes9x (https://github.com/libretro/snes9x), **non-commercial licence**: free for non-commercial use, no redistribution for profit. Includes ares chip code (ISC, Copyright (c) 2004-2025 ares team, Near et al). Built by the romdev project (https://github.com/monteslu/romdev, package romdev-platform-snes 0.12.5).
+- `cores/fceumm_libretro.*`: FCEUmm (https://github.com/libretro/libretro-fceumm), GPL-2.0-or-later. Source and build steps: romdev project, package romdev-core-fceumm 0.13.4.
+- `fonts/dotgothic-mark.woff2` and the letters in the demo games: DotGothic16, SIL Open Font License 1.1 (`fonts/OFL.txt`).
+
+Not affiliated with Nintendo or any game publisher.

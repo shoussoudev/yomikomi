@@ -1,0 +1,61 @@
+// Everything the player owns stays in this browser: games, saves, history, words.
+let dbp;
+const open = () => dbp ||= new Promise((ok, no) => {
+  const r = indexedDB.open('yomikomi', 1);
+  r.onupgradeneeded = () => {
+    const d = r.result;
+    d.createObjectStore('games', { keyPath: 'id' });
+    d.createObjectStore('saves');
+    d.createObjectStore('history', { keyPath: 'id' }).createIndex('game', 'game');
+    d.createObjectStore('words', { keyPath: 'id' });
+  };
+  r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+});
+const req = (store, mode, f) => open().then((d) => new Promise((ok, no) => {
+  const t = d.transaction(store, mode), r = f(t.objectStore(store));
+  t.oncomplete = () => ok(r?.result); t.onerror = t.onabort = () => no(t.error);
+}));
+export const get = (s, k) => req(s, 'readonly', (o) => o.get(k));
+export const all = (s) => req(s, 'readonly', (o) => o.getAll());
+export const put = (s, v, k) => req(s, 'readwrite', (o) => (k === undefined ? o.put(v) : o.put(v, k)));
+export const del = (s, k) => req(s, 'readwrite', (o) => o.delete(k));
+export const historyOf = (game) => req('history', 'readonly', (o) => o.index('game').getAll(game)).then((l) => l.sort((a, b) => a.t - b.t));
+
+const KEY = 'yomikomi:settings';
+export const defaults = {
+  device: 'rp2s', lang: 'en', panel: 'bottom', side: 'right', hints: true, big: false, thorPause: false, volume: 0.6,
+  apiKey: '', model: 'claude-haiku-5-5',
+  keys: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', a: 'KeyX', b: 'KeyZ', x: 'KeyS', y: 'KeyA', l: 'KeyQ', r: 'KeyW', start: 'Enter', select: 'ShiftRight', step: 'Space', full: 'KeyF', older: 'BracketLeft', newer: 'BracketRight', menu: 'Escape' },
+  pad: { step: 7, full: 6 },
+};
+export function loadSettings() {
+  try { const s = JSON.parse(localStorage.getItem(KEY)) || {}; return { ...defaults, ...s, keys: { ...defaults.keys, ...s.keys }, pad: { ...defaults.pad, ...s.pad } }; }
+  catch { return structuredClone(defaults); }
+}
+export function saveSettings(s) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* private window */ } }
+
+// First game file inside a .zip, or the file itself.
+export async function readRom(file) {
+  const buf = new Uint8Array(await file.arrayBuffer());
+  if (!(buf[0] === 0x50 && buf[1] === 0x4b)) return { name: file.name, bytes: buf };
+  const v = new DataView(buf.buffer);
+  let e = buf.length - 22; while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error('This zip file could not be read.');
+  let p = v.getUint32(e + 16, true);
+  for (let n = v.getUint16(e + 10, true); n--;) {
+    const method = v.getUint16(p + 10, true), size = v.getUint32(p + 20, true), nl = v.getUint16(p + 28, true);
+    const name = new TextDecoder().decode(buf.subarray(p + 46, p + 46 + nl)), at = v.getUint32(p + 42, true);
+    if (/\.(sfc|smc|nes|fig|swc)$/i.test(name)) {
+      const start = at + 30 + v.getUint16(at + 26, true) + v.getUint16(at + 28, true), raw = buf.slice(start, start + size);
+      if (method === 0) return { name, bytes: raw };
+      const s = new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+      return { name, bytes: new Uint8Array(await new Response(s).arrayBuffer()) };
+    }
+    p += 46 + nl + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
+  }
+  throw new Error('No NES or SNES game found in this zip file.');
+}
+export async function hash(bytes) {
+  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  return [...d.slice(0, 10)].map((x) => x.toString(16).padStart(2, '0')).join('');
+}

@@ -1,0 +1,9 @@
+node_modules/
+*.sfc
+*.smc
+*.nes
+*.zip
+*.srm
+!demo/yomi.sfc
+!tests/test.nes
+__pycache__/

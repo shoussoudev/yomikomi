@@ -1,0 +1,21 @@
+# Yomikomi: notes for whoever works on this
+
+## Rules from the owner
+- **Stay within free plans.** Public repo, GitHub Pages from `main` (no build step), standard GitHub Actions runners only. Never add a paid service. Warn the owner before anything gets close to a free limit. The Claude API is the one accepted cost.
+- Build the APK only when a version is ready to try (manual workflow), never on each push.
+- **Never commit** games, saves, game scripts or their translations, or API keys. Prepared scripts stay on the player's device. Fonts, word statistics and levels may be shared.
+- Non-commercial only: the Snes9x licence requires it.
+
+## Decisions
+- Pilot: Retroid Pocket 2S (640x480, 4:3), game らんま1/2 朱猫団的秘宝. Second test game: something simple such as Dragon Quest.
+- R2 = step by step (furigana, words, translation). L2 = everything. Right stick = earlier dialogue. All can be changed.
+- Panel at the bottom by default; the picture slides up so the text box stays visible. Top or automatic in settings.
+- Dialogue is saved while playing and translated only when asked. English, French or both.
+- Model: Claude Haiku 5.5, one request per text box (reading and translation together).
+
+## Order of work
+1. Browser version (done) 2. Extract Ranma's script from the owner's file, on his side only 3. WaniKani colours, Jiten level and known-word score (credit Jiten, CC BY-SA 4.0; look games up one at a time) 4. APK, then offline mode (ML Kit, JMdict, learned fonts) 5. Later: flashcards, GBA, shared directory of levels.
+
+## Structure
+- `js/core.js` emulator layer (libretro cores in `cores/`), `js/detect.js` finds finished text boxes, `js/translate.js` the Claude request and furigana, `js/store.js` browser storage, `js/app.js` everything on screen.
+- `tools/demo/` builds the demo game; `tests/` has a core test and a browser test with a fake Claude answer.

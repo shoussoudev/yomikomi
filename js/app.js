@@ -1,0 +1,307 @@
+import { createCore, systemFor, BTN } from './core.js';
+import { Watcher, findText, compare } from './detect.js';
+import { translate, furigana } from './translate.js';
+import * as db from './store.js';
+
+const $ = (s, r = document) => r.querySelector(s);
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null && k !== false)); return n; };
+const set = db.loadSettings();
+const stage = $('#stage'), panel = $('#panel'), overlay = $('#overlay'), canvas = $('#game'), ctx = canvas.getContext('2d', { alpha: false });
+let game = null, core = null, pack = null, watcher = null, past = [], words = new Map();
+const view = { open: false, i: -1, step: 0, sel: 0, busy: null, error: '', live: true };
+const thor = () => set.device === 'thor';
+const paused = () => overlay.classList.contains('on') || (view.open && (!thor() || set.thorPause || !view.live));
+
+/* ---------- small things ---------- */
+let toastT; function toast(t) { const n = $('#toast'); n.textContent = t; n.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => n.classList.remove('on'), 1800); }
+const keep = () => db.saveSettings(set);
+function keyName(c) { return ({ Space: 'Space', Escape: 'Esc', BracketLeft: '[', BracketRight: ']', ShiftRight: 'Right Shift', ShiftLeft: 'Left Shift', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' })[c] || c.replace(/^(Key|Digit)/, ''); }
+let padSeen = false;
+const label = (a) => (padSeen ? ({ step: 'R2', full: 'L2', a: 'A', b: 'B', older: 'Right stick' })[a] : keyName(set.keys[a]));
+function spent(u) {
+  const k = 'yomikomi:spent'; let s = { n: 0, usd: 0 }; try { s = JSON.parse(localStorage.getItem(k)) || s; } catch { /* none yet */ }
+  if (u) { s.n++; if (set.model.includes('haiku')) s.usd += (u.in * 0.1 + u.out * 0.5) / 1e6; else s.other = (s.other || 0) + 1; try { localStorage.setItem(k, JSON.stringify(s)); } catch { /* private window */ } }
+  $('#spent').textContent = s.n ? `${s.n} translated, about $${s.usd.toFixed(s.usd < 1 ? 3 : 2)}${s.other ? ` plus ${s.other} with Sonnet` : ''}` : '';
+}
+
+/* ---------- picture ---------- */
+let pic = null;
+function draw(rgba, w, h) { if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; pic = null; } pic ||= ctx.createImageData(w, h); pic.data.set(rgba); ctx.putImageData(pic, 0, 0); }
+const scratch = document.createElement('canvas');
+function crop(rgba, w, h, y0, y1, scale) {
+  const a = new OffscreenCanvas(w, h); a.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rgba), w, h), 0, 0);
+  scratch.width = w * scale; scratch.height = (y1 - y0) * scale; const c = scratch.getContext('2d'); c.imageSmoothingEnabled = false;
+  c.drawImage(a, 0, y0, w, y1 - y0, 0, 0, scratch.width, scratch.height); return scratch.toDataURL('image/png');
+}
+
+/* ---------- sound ---------- */
+let ac, node, gain;
+async function sound() {
+  if (ac) { ac.resume(); return; }
+  try {
+    ac = new AudioContext({ latencyHint: 'interactive' }); await ac.audioWorklet.addModule('js/audio-worklet.js');
+    node = new AudioWorkletNode(ac, 'yomi', { outputChannelCount: [2] }); gain = ac.createGain(); gain.gain.value = set.volume; node.connect(gain).connect(ac.destination);
+  } catch { node = null; }
+}
+let frac = 0;
+function pushAudio(src) {
+  if (!node) return;
+  const ratio = core.sampleRate / ac.sampleRate, n = src.length / 2, out = [];
+  let p = frac; for (; p < n - 1; p += ratio) { const i = p | 0, f = p - i; for (let c = 0; c < 2; c++) out.push((src[i * 2 + c] * (1 - f) + src[i * 2 + 2 + c] * f) / 32768); }
+  frac = Math.max(0, p - (n - 1)); const b = new Float32Array(out); node.port.postMessage(b, [b.buffer]);
+}
+
+/* ---------- running a game ---------- */
+let last = 0, owed = 0;
+function loop(t) {
+  requestAnimationFrame(loop);
+  readPads();
+  if (!core || paused()) { last = t; owed = 0; return; }
+  owed = Math.min(owed + (t - last) * core.fps / 1000, 4); last = t;
+  let ran = false; while (owed >= 1) { core.run(); owed--; ran = true; if (core.frame % 4 === 0 && core.rgba) watcher.look(core.rgba, core.width, core.height); }
+  if (ran && core.rgba && !(view.open && !view.live)) draw(core.rgba, core.width, core.height);
+}
+async function start(name, bytes, demo) {
+  toast('Loading…'); await keepSave();
+  try {
+    const system = systemFor(name, bytes), c = await createCore(system, bytes);
+    const id = demo ? 'demo' : await db.hash(bytes), old = await db.get('games', id);
+    game = { id, name: demo ? 'Yomikomi demo' : name.replace(/\.[^.]+$/, ''), system, notes: old?.notes ?? startNotes(name), bytes: demo ? null : bytes, used: Date.now(), demo: !!demo };
+    if (!demo) await db.put('games', game);
+    pack = demo ? { help: await (await fetch('demo/help.json')).json(), page: () => core.ram()[0x10] } : null;
+    c.setSave(await db.get('saves', id + ':sram')); c.onAudio = pushAudio;
+    core = c; past = await db.historyOf(id); view.open = false; view.i = past.length - 1;
+    watcher = new Watcher(remember); releaseAll(); closeOverlay(); render(); toast(game.name);
+  } catch (e) { console.error(e); toast(e.message || 'This game could not be started.'); }
+}
+const startNotes = (name) => (/ranma|らんま/i.test(name) ? 'Based on the manga Ranma ½. People: 乱馬 Ranma (rough, boyish speech), あかね Akane, 玄馬 Genma (Ranma\'s father, turns into a panda), 良牙 Ryoga, シャンプー Shampoo (speaks broken Japanese), ムース Mousse, コロン Cologne, 朱猫団 the Red Cat Gang. 闘気 is the energy used for special moves.' : '');
+let lastSave = '';
+async function keepSave() {
+  if (!core || !game) return; const s = core.getSave(); if (!s) return;
+  const h = await db.hash(s); if (h === lastSave) return; lastSave = h; await db.put('saves', s, game.id + ':sram');
+}
+setInterval(keepSave, 5000); addEventListener('visibilitychange', () => { if (document.hidden) { keepSave(); releaseAll(); } });
+
+/* ---------- dialogue history ---------- */
+function remember(t, grew) {
+  const newest = past[past.length - 1];
+  if (grew && newest && (pack || !newest.help) && !(view.open && view.i === past.length - 1)) { past.pop(); db.del('history', newest.id); }
+  const known = t.sig && past.findLast((e) => e.sig && compare(e, t) === 'same');
+  const e = { id: `${game.id}:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`, game: game.id, t: Date.now(), w: t.w, h: t.h, top: t.top, bottom: t.bottom, sig: t.sig, shot: crop(core.rgba, t.w, t.h, 0, t.h, 1), help: known?.help || pack?.help[pack.page()] || null };
+  past.push(e); db.put('history', e);
+  while (past.length > 400) db.del('history', past.shift().id);
+  if (thor()) { if (!view.open) view.i = past.length - 1; render(); }
+}
+function captureNow() {
+  if (!core?.rgba) return -1;
+  const t = findText(core.rgba, core.width, core.height), n = past[past.length - 1];
+  if (t && n?.sig && compare(n, t) === 'same') return past.length - 1;
+  if (t) { remember(t, watcher.last && compare(watcher.last, t) === 'more'); watcher.last = t; return past.length - 1; }
+  // nothing that looks like a text box: still let the player ask about the whole screen
+  const w = core.width, h = core.height;
+  remember({ w, h, top: 0, bottom: h, sig: null }, false); return past.length - 1;
+}
+
+/* ---------- help panel ---------- */
+const langs = () => (set.lang === 'both' ? ['en', 'fr'] : [set.lang]);
+const usable = (h) => h && langs().every((l) => h.langs.includes(l));
+const current = () => past[view.i];
+function help(action) {
+  if (!core || overlay.classList.contains('on')) return;
+  if (!view.open) {
+    const i = captureNow(); if (i < 0) return;
+    Object.assign(view, { open: true, live: true, i, step: action === 'full' ? 3 : 1, sel: 0, error: '' }); releaseAll(); node?.port.postMessage('clear');
+  } else if (!paused() && captureNow() !== view.i) { Object.assign(view, { i: past.length - 1, step: action === 'full' ? 3 : 1, sel: 0, error: '' }); // two screens: the game moved on
+  } else if (action === 'full') view.step = 3;
+  else if (view.step < 3) view.step++; else return close();
+  render(); fetchHelp();
+}
+function close() { view.open = false; view.i = past.length - 1; view.error = ''; releaseAll(); render(); if (core?.rgba) draw(core.rgba, core.width, core.height); }
+function browse(d) {
+  $('#toast').classList.remove('on');
+  if (!past.length) return;
+  if (!view.open) { if (!core || overlay.classList.contains('on')) return; view.i = captureNow(); Object.assign(view, { open: true, step: 1 }); releaseAll(); }
+  const i = Math.max(0, Math.min(past.length - 1, view.i + d)); if (i === view.i && d) { render(); return; }
+  Object.assign(view, { i, live: i === past.length - 1, sel: 0, error: '', step: usable(past[i].help) ? view.step : 0 }); render();
+}
+async function fetchHelp() {
+  const e = current(); if (!e || usable(e.help) || view.busy === e.id) return;
+  if (!set.apiKey) { view.error = 'key'; render(); return; }
+  view.busy = e.id; view.error = ''; render();
+  try {
+    const at = past.indexOf(e), before = past.slice(Math.max(0, at - 3), at).filter((b) => e.t - b.t < 3e5).map((b) => (b.help ? { text: b.help.lines.map((l) => (l.speaker ? l.speaker + ': ' : '') + l.text).join(' ') } : null)).filter(Boolean);
+    const im = new Image(); im.src = e.shot; await im.decode();
+    const c = document.createElement('canvas'); c.width = e.w * 3; c.height = e.h * 3; const x = c.getContext('2d'); x.imageSmoothingEnabled = false; x.drawImage(im, 0, 0, c.width, c.height);
+    const h = await translate({ model: set.model, langs: langs(), image: c.toDataURL('image/png'), game: game.name, notes: game.notes, before }, set.apiKey);
+    spent(h.usage); e.help = h; await db.put('history', e);
+  } catch (err) { if (current() === e) view.error = err.message; }
+  finally { if (view.busy === e.id) view.busy = null; render(); }
+}
+const learnable = () => (current()?.help?.lines || []).flatMap((l) => l.words.filter((w) => w.c).map((w) => ({ w, l })));
+const wordId = (w) => w.d + '|' + w.r;
+async function saveWord(i = view.sel) {
+  const it = learnable()[i]; if (!it || view.step < 2) return; const id = wordId(it.w), e = current();
+  if (words.has(id)) { await db.del('words', id); words.delete(id); toast(`${it.w.d} removed`); } else {
+    const im = new Image(); im.src = e.shot; await im.decode(); const c = document.createElement('canvas'); c.width = e.w; c.height = e.bottom - e.top; c.getContext('2d').drawImage(im, 0, -e.top);
+    const v = { id, d: it.w.d, k: it.w.k, r: it.w.r, en: it.w.en, fr: it.w.fr, sentence: it.l.text, sEn: it.l.en, sFr: it.l.fr, shot: c.toDataURL(), game: game.name, t: Date.now() };
+    await db.put('words', v); words.set(id, v); toast(`${it.w.d} saved`);
+  } render();
+}
+const kbd = (a, text, f) => el('button', { onclick: f }, el('kbd', { textContent: label(a) }), ' ' + text);
+function ruby(p, w, show) { for (const [t, r] of show ? furigana(w.k, w.r) : [[w.t, '']]) p.append(r ? el('ruby', {}, t, el('rt', { textContent: r })) : t); }
+function sentences(e) {
+  const out = []; let n = 0, who = '';
+  for (const l of e.help.lines) {
+    const s = el('div', { className: 'sent' }), p = el('p', { className: 'jp', lang: 'ja' });
+    if (l.speaker && l.speaker !== who) s.append(el('p', { className: 'who', lang: 'ja', textContent: l.speaker })); who = l.speaker;
+    for (const w of l.words) ruby(p, w, view.step > 0); s.append(p);
+    if (view.step >= 3) { langs().forEach((g, i) => s.append(el('p', { className: 'tr' + (i ? ' second' : ''), lang: g, textContent: l[g] }))); const note = set.lang === 'fr' && l.note_fr ? l.note_fr : l.note; if (note) s.append(el('p', { className: 'note', textContent: note })); }
+    if (view.step >= 2) { const c = el('div', { className: 'chips' }); for (const w of l.words) if (w.c) { const i = n++; c.append(el('button', { className: 'chip' + (i === view.sel ? ' sel' : '') + (words.has(wordId(w)) ? ' saved' : ''), onclick: () => { if (view.sel === i) saveWord(i); else { view.sel = i; render(); } } }, el('span', { lang: 'ja', textContent: w.d }), ' ' + langs().map((g) => w[g]).join(' / '))); } s.append(c); }
+    out.push(s);
+  } return out;
+}
+function render() {
+  const e = current(), box = $('#gamebox'), atTop = set.device === 'rp2s' && (set.panel === 'top' || (set.panel === 'auto' && e && (e.top + e.bottom) / 2 > e.h / 2));
+  stage.className = `dev-${set.device} ${atTop ? 'at-top' : 'at-bottom'} side-${set.side}${view.open ? ' reading' : ''}${set.big ? ' big' : ''}`;
+  $('#device').value = set.device; const old = $('#scroll')?.scrollTop || 0;
+  panel.replaceChildren(); panel.hidden = !view.open && !(thor() && core);
+  box.style.transform = '';
+  if (!panel.hidden) {
+    const sc = el('div', { id: 'scroll' }), foot = el('div', { className: 'foot' });
+    if (!view.open) {
+      if (!past.length) sc.append(el('p', { className: 'tr', textContent: 'Dialogue you read in the game will be listed here.' }));
+      for (const h of past.slice(-8).reverse()) sc.append(el('button', { className: 'past', onclick: () => { const i = past.indexOf(h); Object.assign(view, { open: true, live: i === past.length - 1, i, step: 1, sel: 0, error: '' }); render(); fetchHelp(); } }, bandImg(h)));
+      foot.append(kbd('step', 'read', () => help('step')), kbd('full', 'show all', () => help('full')));
+    } else if (e) {
+      if (!view.live) sc.append(el('p', { className: 'when', textContent: `Earlier dialogue, ${view.i + 1} of ${past.length}` }));
+      if (view.busy === e.id) sc.append(el('div', { className: 'wait' }, el('i')), el('p', { className: 'tr', textContent: 'Reading the screen…' }));
+      else if (view.error === 'key') sc.append(el('p', { className: 'err', textContent: 'Add your Claude API key to translate this game.' }), el('button', { className: 'row', textContent: 'Open settings', onclick: () => { close(); settingsPage(); } }));
+      else if (view.error) sc.append(el('p', { className: 'err', textContent: view.error }), el('button', { className: 'row', textContent: 'Try again', onclick: fetchHelp }));
+      else if (usable(e.help)) { if (e.help.lines.length) sc.append(...sentences(e)); else sc.append(el('p', { className: 'tr', textContent: 'No Japanese text found on this screen.' })); }
+      else sc.append(el('p', { className: 'tr', textContent: 'Not translated yet.' }));
+      const next = !usable(e.help) ? 'translate' : ['furigana', 'words', 'translation', ''][view.step];
+      if (next && view.busy !== e.id) foot.append(kbd('step', next, () => help('step')));
+      if (view.step === 3 && past.length > 1) foot.append(kbd('older', 'earlier', () => browse(-1)));
+      foot.append(view.step >= 2 && learnable().length ? kbd('a', words.has(wordId(learnable()[view.sel]?.w || {})) ? 'remove word' : 'save word', () => saveWord()) : kbd('older', 'earlier', () => browse(-1)), kbd('b', 'back to game', close));
+    }
+    panel.append(sc); if (set.hints || !view.open) panel.append(foot); sc.scrollTop = old;
+    if (view.step >= 2) $('.chip.sel', sc)?.scrollIntoView({ block: 'nearest' });
+  }
+  if (view.open && e) {
+    if (!view.live) { const im = new Image(); im.onload = () => { if (current() === e && view.open) { canvas.width = e.w; canvas.height = e.h; pic = null; ctx.drawImage(im, 0, 0); } }; im.src = e.shot; } else if (core?.rgba) draw(core.rgba, core.width, core.height);
+    if (set.device === 'rp2s' && !(e.top === 0 && e.bottom === e.h)) { // slide the picture so its text stays visible beside the panel
+      const H = 320, k = H / e.h, free = H - panel.offsetHeight, y = atTop ? Math.max(0, panel.offsetHeight - e.top * k) : -Math.max(0, Math.min(e.bottom * k - free, e.top * k)); box.style.transform = `translateY(${y}px)`;
+    }
+  }
+}
+function bandImg(h) { const c = el('canvas', { width: h.w, height: h.bottom - h.top }); const i = new Image(); i.onload = () => { c.getContext('2d').drawImage(i, 0, -h.top); o.src = c.toDataURL(); }; i.src = h.shot; const o = el('img', { alt: h.help?.lines.map((l) => l.text).join(' ') || 'Earlier dialogue' }); return o; }
+
+/* ---------- pages: home, menu, settings, words ---------- */
+let backTo = null;
+function showPage(nodes, back) { backTo = back; overlay.replaceChildren(el('div', { className: 'page' }, ...nodes)); overlay.classList.add('on'); overlay.scrollTop = 0; $('.row', overlay)?.focus({ preventScroll: true }); releaseAll(); node?.port.postMessage('clear'); }
+function closeOverlay() { overlay.classList.remove('on'); overlay.replaceChildren(); document.activeElement?.blur(); releaseAll(); }
+const row = (t, f, sub, cls = '') => el('button', { className: 'row ' + cls, onclick: f }, t, sub ? el('small', { textContent: sub }) : null);
+const goBack = () => (core ? menu : home)();
+async function home() {
+  const games = (await db.all('games')).sort((a, b) => b.used - a.used);
+  showPage([el('div', { className: 'mark', textContent: '読み込み' }), el('div', { className: 'load' }, el('i')), el('p', { textContent: 'Play old games. Learn Japanese.' }),
+    row('Open a game', () => $('#file').click(), 'NES or SNES, also inside a .zip', 'main'), row('Try the demo', demo, 'No game or API key needed'),
+    ...games.slice(0, 6).map((g) => row(g.name, () => start(g.name + (g.system === 'nes' ? '.nes' : '.sfc'), g.bytes), g.system.toUpperCase())), row('Saved words', wordsPage), row('Settings', settingsPage)], core ? closeOverlay : null);
+  $('.page').classList.add('home');
+}
+async function demo() { await sound(); start('yomi.sfc', new Uint8Array(await (await fetch('demo/yomi.sfc')).arrayBuffer()), true); }
+async function menu() {
+  if (!core) return home(); if (view.open) close();
+  const st = await Promise.all([1, 2, 3].map((n) => db.get('saves', `${game.id}:state${n}`)));
+  const when = (s) => (s ? new Date(s.t).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : 'Empty');
+  showPage([el('h1', { textContent: game.name }), row('Continue', closeOverlay, '', 'main'),
+    ...[1, 2, 3].map((n) => el('div', { className: 'two' }, row(`Save ${n}`, async () => { await db.put('saves', { t: Date.now(), data: core.saveState() }, `${game.id}:state${n}`); closeOverlay(); toast(`Saved in ${n}`); }, when(st[n - 1])), row(`Load ${n}`, () => { if (!st[n - 1]) return toast('Nothing saved here yet'); core.loadState(st[n - 1].data); watcher.reset(); closeOverlay(); toast(`Loaded ${n}`); }))),
+    row('Saved words', wordsPage), row('Notes for the translator', notesPage, 'Names and ways of speaking in this game'), row('Settings', settingsPage), row('Restart game', () => { core.reset(); watcher.reset(); closeOverlay(); }), row('Other games', home)], closeOverlay);
+}
+function notesPage() {
+  const t = el('textarea', { rows: 6, value: game.notes, placeholder: 'Example: シャンプー is a girl who speaks broken Japanese.' });
+  t.oninput = () => { game.notes = t.value; if (!game.demo) db.put('games', game); };
+  showPage([el('h1', { textContent: 'Notes for the translator' }), t, el('p', { className: 'tr', textContent: 'Sent with each translation to help with names and speech.' }), row('Back', menu)], menu); t.focus();
+}
+const choice = (name, key, opts, sub) => { const s = el('select', { ariaLabel: name }); for (const [v, t] of opts) s.append(el('option', { value: v, textContent: t })); s.value = String(set[key]); s.onchange = () => { set[key] = typeof db.defaults[key] === 'boolean' ? s.value === 'true' : s.value; keep(); render(); }; return el('div', { className: 'set' }, el('span', {}, name, sub ? el('small', { textContent: sub }) : null), s); };
+const YN = [['true', 'On'], ['false', 'Off']];
+function settingsPage() {
+  const key = el('input', { type: 'password', autocomplete: 'off', value: set.apiKey, placeholder: 'sk-ant-…', ariaLabel: 'Claude API key' }); key.oninput = () => { set.apiKey = key.value.trim(); keep(); };
+  const vol = el('input', { type: 'range', min: 0, max: 1, step: 0.05, value: set.volume, ariaLabel: 'Volume' }); vol.oninput = () => { set.volume = +vol.value; if (gain) gain.gain.value = set.volume; keep(); };
+  showPage([el('h1', { textContent: 'Settings' }), row('Back', goBack),
+    choice('Translate into', 'lang', [['en', 'English'], ['fr', 'French'], ['both', 'Both']]),
+    el('div', { className: 'set col' }, 'Claude API key', el('small', { textContent: 'Kept in this browser and sent only to Claude.' }), key),
+    choice('Model', 'model', [['claude-haiku-5-5', 'Haiku 5.5 (fast)'], ['claude-sonnet-5-6', 'Sonnet 5.6 (stronger)']], 'Sonnet costs much more per screen'),
+    choice('Panel position', 'panel', [['bottom', 'Bottom'], ['top', 'Top'], ['auto', 'Away from the text']], 'Retroid screen'), choice('Panel side', 'side', [['right', 'Right'], ['left', 'Left']], 'Phone sideways'),
+    choice('Pause while reading on two screens', 'thorPause', YN), choice('Button hints', 'hints', YN), choice('Large text', 'big', YN), el('div', { className: 'set' }, 'Volume', vol), row('Change keys', () => keysDialog())], goBack);
+}
+function wordsPage() {
+  const list = [...words.values()].sort((a, b) => b.t - a.t), g = langs();
+  showPage([el('h1', { textContent: `Saved words (${list.length})` }), row('Back', goBack), list.length ? null : el('p', { className: 'tr', textContent: 'Pick a word while reading and save it. It appears here with its sentence.' }),
+    ...list.map((w) => el('div', { className: 'word' }, el('div', {}, el('b', { lang: 'ja', textContent: w.d }), ' ' + g.map((l) => w[l]).filter(Boolean).join(' / '), el('small', { lang: 'ja', textContent: w.sentence }), el('small', { textContent: w[g[0] === 'fr' ? 'sFr' : 'sEn'] || w.sEn || w.sFr || '' })), el('img', { src: w.shot, alt: '' }), el('button', { textContent: 'Remove', onclick: async () => { await db.del('words', w.id); words.delete(w.id); wordsPage(); } })))].filter(Boolean), goBack);
+}
+const KEYS = [['step', 'Read, step by step (R2)'], ['full', 'Show everything (L2)'], ['older', 'Earlier dialogue'], ['newer', 'Later dialogue'], ['menu', 'Menu'], ['a', 'A'], ['b', 'B'], ['x', 'X'], ['y', 'Y'], ['l', 'L'], ['r', 'R'], ['start', 'Start'], ['select', 'Select'], ['up', 'Up'], ['down', 'Down'], ['left', 'Left'], ['right', 'Right']];
+let binding = null;
+function keysDialog() {
+  const d = $('#keys'); d.replaceChildren(el('h2', { textContent: 'Keys' }), el('p', { textContent: 'Click a key, then press the one you want. Controllers work too: R2 and L2 open the help, the right stick goes back through dialogue.' }),
+    el('div', { className: 'grid' }, ...KEYS.map(([k, t]) => el('div', { className: 'set' }, t, el('button', { textContent: binding === k ? 'Press…' : keyName(set.keys[k]), onclick: () => { binding = k; keysDialog(); } })))), el('button', { className: 'done', textContent: 'Done', onclick: () => d.close() })); if (!d.open) d.showModal();
+}
+$('#keys').addEventListener('close', () => { binding = null; render(); });
+
+/* ---------- input: keyboard, controller, touch ---------- */
+const held = { key: new Set(), pad: new Set(), touch: new Set() };
+function sync() { if (core) for (const [n, id] of Object.entries(BTN)) core.buttons[id] = !paused() && !block.has(n) && (held.key.has(n) || held.pad.has(n) || held.touch.has(n)) ? 1 : 0; }
+// buttons used to close a page must be let go before the game sees them
+const block = new Set();
+function releaseAll() { for (const s of Object.values(held)) for (const b of s) block.add(b); sync(); }
+function act(b) { // one press
+  if (b === 'menu') { if (overlay.classList.contains('on')) backTo?.(); else menu(); return; }
+  if (overlay.classList.contains('on')) {
+    const f = [...overlay.querySelectorAll('button,select,input,textarea')], i = f.indexOf(document.activeElement);
+    if (b === 'down' || b === 'right') f[Math.min(f.length - 1, i + 1)]?.focus(); else if (b === 'up' || b === 'left') f[Math.max(0, i - 1)]?.focus(); else if (b === 'a') document.activeElement?.click?.(); else if (b === 'b') backTo?.(); return;
+  }
+  if (b === 'step' || b === 'full') return help(b); if (b === 'older') return browse(-1); if (b === 'newer') return browse(1);
+  if (view.open && paused()) {
+    const n = learnable().length, sc = $('#scroll');
+    if (b === 'b') close(); else if (b === 'a') { if (view.step < 2) help('step'); else saveWord(); } else if (b === 'right' || b === 'left') { if (view.step >= 2 && n) { view.sel = (view.sel + (b === 'right' ? 1 : n - 1)) % n; render(); } } else if (b === 'down') sc?.scrollBy(0, 48); else if (b === 'up') sc?.scrollBy(0, -48);
+  }
+}
+function press(src, b) { if (held[src].has(b)) return; const was = paused(); held[src].add(b); if (was) block.add(b); act(b); sync(); }
+function release(src, b) { held[src].delete(b); if (!Object.values(held).some((s) => s.has(b))) block.delete(b); sync(); }
+const actionOf = (code) => Object.keys(set.keys).find((k) => set.keys[k] === code);
+addEventListener('keydown', (e) => {
+  if (binding) { e.preventDefault(); if (e.code !== 'Escape') { const o = actionOf(e.code); if (o) set.keys[o] = set.keys[binding]; set.keys[binding] = e.code; keep(); } binding = null; keysDialog(); return; }
+  if ($('#keys').open || e.metaKey || e.ctrlKey || e.altKey) return;
+  const b = actionOf(e.code); if (!b) return;
+  const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName); if (typing && b !== 'menu') return;
+  if (overlay.classList.contains('on') && /^(Enter|Space)$/.test(e.code)) return; // the focused button handles it
+  e.preventDefault(); if (!e.repeat) { sound(); press('key', b); } else if (paused() && /up|down|left|right/.test(b)) act(b);
+});
+addEventListener('keyup', (e) => { const b = actionOf(e.code); if (b) release('key', b); });
+addEventListener('blur', () => { for (const s of Object.values(held)) s.clear(); block.clear(); sync(); });
+const PAD = { 0: 'b', 1: 'a', 2: 'y', 3: 'x', 4: 'l', 5: 'r', 8: 'select', 9: 'start', 12: 'up', 13: 'down', 14: 'left', 15: 'right', 16: 'menu', 11: 'menu' };
+function readPads() {
+  const now = new Set();
+  for (const p of navigator.getGamepads?.() || []) if (p) {
+    p.buttons.forEach((x, i) => { if (x.pressed || x.value > 0.5) { if (i === set.pad.step) now.add('step'); else if (i === set.pad.full) now.add('full'); else if (PAD[i]) now.add(PAD[i]); } });
+    const [lx = 0, ly = 0, , ry = 0] = p.axes; if (lx < -0.5) now.add('left'); if (lx > 0.5) now.add('right'); if (ly < -0.5) now.add('up'); if (ly > 0.5) now.add('down'); if (ry < -0.6) now.add('older'); if (ry > 0.6) now.add('newer');
+  }
+  if (now.size && !padSeen) { padSeen = true; render(); }
+  for (const b of [...held.pad]) if (!now.has(b)) release('pad', b); for (const b of now) press('pad', b);
+}
+for (const b of document.querySelectorAll('#touch button')) {
+  const n = b.dataset.b || b.dataset.do;
+  b.onpointerdown = (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); b.classList.add('down'); sound(); press('touch', n); }; b.onpointerup = b.onpointercancel = () => { b.classList.remove('down'); release('touch', n); };
+}
+
+/* ---------- page around the preview ---------- */
+function fit() { const f = $('#frame'), d = $('#desk'); f.style.zoom = 1; const k = Math.min((d.clientWidth - 32) / f.offsetWidth, (innerHeight - $('#bar').offsetHeight - 32) / f.offsetHeight); f.style.zoom = Math.max(0.4, Math.min(k, 2.6)); }
+$('#device').onchange = (e) => { set.device = e.target.value; keep(); e.target.blur(); render(); fit(); };
+$('#keysBtn').onclick = () => keysDialog(); addEventListener('resize', fit);
+$('#file').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) openFile(f); };
+async function openFile(f) { await sound(); try { const r = await db.readRom(f); await start(r.name, r.bytes); } catch (e) { toast(e.message); } }
+addEventListener('dragover', (e) => e.preventDefault()); addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) openFile(f); });
+
+for (const w of await db.all('words')) words.set(w.id, w);
+navigator.storage?.persist?.(); spent(); render(); fit(); requestAnimationFrame(loop); home();
+globalThis.yomi = { get core() { return core; }, get past() { return past; }, view, set };

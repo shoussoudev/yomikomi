@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.anthropic.com">
+<title>Yomikomi</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header id="bar">
+  <span class="mark">読み込み</span>
+  <label>Preview as
+    <select id="device">
+      <option value="rp2s">Retroid Pocket 2S</option><option value="portrait">Phone, upright</option><option value="landscape">Phone, sideways</option><option value="thor">AYN Thor, two screens</option>
+    </select></label>
+  <span class="grow"></span>
+  <span id="spent" title="Estimated Claude API cost in this browser"></span>
+  <button id="keysBtn">Keys</button>
+</header>
+<main id="desk">
+  <div id="frame">
+    <section id="stage" class="dev-rp2s">
+      <div id="top" class="screen">
+        <div id="gamebox"><canvas id="game" width="256" height="224" aria-label="Game screen"></canvas></div>
+        <div id="touch" aria-hidden="true">
+          <div class="dpad"><button data-b="up"></button><button data-b="left"></button><button data-b="right"></button><button data-b="down"></button></div>
+          <div class="face"><button data-b="x">X</button><button data-b="y">Y</button><button data-b="a">A</button><button data-b="b">B</button></div>
+          <button class="sh l" data-b="l">L</button><button class="sh r" data-b="r">R</button>
+          <div class="mid"><button data-b="select">Select</button><button data-b="start">Start</button><button data-do="menu">Menu</button></div>
+          <div class="help"><button data-do="step">読む</button><button data-do="full">All</button></div>
+        </div>
+      </div>
+      <div id="second" class="screen"></div>
+      <aside id="panel" hidden aria-live="polite"></aside>
+      <div id="overlay"></div>
+      <div id="toast" role="status"></div>
+    </section>
+  </div>
+</main>
+<dialog id="keys"></dialog>
+<input type="file" id="file" accept=".sfc,.smc,.nes,.zip,.fig,.swc" hidden>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
