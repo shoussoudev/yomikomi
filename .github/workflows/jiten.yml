@@ -1,0 +1,25 @@
+# Reads levels and common words of the games listed in tools/jiten/games.json, once, when that list changes.
+name: Jiten levels
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [tools/jiten/games.json]
+permissions:
+  contents: write
+concurrency: jiten
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: node tools/jiten/fetch.mjs
+      - name: Save what was read
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data && git diff --cached --quiet && exit 0
+          git commit -m "Levels and common words from Jiten (CC BY-SA 4.0)"
+          git pull --rebase origin main && git push
