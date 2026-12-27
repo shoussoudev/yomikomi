@@ -167,14 +167,14 @@ function prepare(e) {
 }
 const learnable = () => (current()?.help?.lines || []).flatMap((l) => l.words.filter((w) => w.c).map((w) => ({ w, l })));
 const wordId = (w) => w.d + '|' + w.r;
-async function saveWord(i = view.sel) {
-  const it = learnable()[i]; if (!it || view.step < 2) return; const id = wordId(it.w), e = current();
-  if (words.has(id)) { await db.del('words', id); words.delete(id); toast(`${it.w.d} removed`); } else {
-    const im = new Image(); im.src = e.shot; await im.decode(); const c = document.createElement('canvas'); c.width = e.w; c.height = e.bottom - e.top; c.getContext('2d').drawImage(im, 0, -e.top);
-    const v = { id, d: it.w.d, dr: dict.readingOf(it.w), k: it.w.k, r: it.w.r, en: it.w.en, fr: it.w.fr, sentence: it.l.text, sEn: it.l.en, sFr: it.l.fr, shot: c.toDataURL(), game: game.name, t: Date.now() };
-    await db.put('words', v); words.set(id, v); toast(`${it.w.d} saved`);
-  } render();
+async function toggleWord(e, l, w) {
+  const id = wordId(w);
+  if (words.has(id)) { await db.del('words', id); words.delete(id); toast(`${w.d} removed`); return; }
+  const im = new Image(); im.src = e.shot; await im.decode(); const c = document.createElement('canvas'); c.width = e.w; c.height = e.bottom - e.top; c.getContext('2d').drawImage(im, 0, -e.top);
+  const v = { id, d: w.d, dr: dict.readingOf(w), k: w.k, r: w.r, en: w.en, fr: w.fr, sentence: l.text, sEn: l.en, sFr: l.fr, shot: c.toDataURL(), game: game.name, t: Date.now() };
+  await db.put('words', v); words.set(id, v); toast(`${w.d} saved`);
 }
+async function saveWord(i = view.sel) { const it = learnable()[i]; if (!it || view.step < 2) return; await toggleWord(current(), it.l, it.w); render(); }
 const kbd = (a, text, f) => el('button', { onclick: f }, el('kbd', { textContent: label(a) }), ' ' + text);
 function ruby(p, w, show) { for (const [t, r] of show ? furigana(w.k, w.r) : [[w.t, '']]) p.append(r ? el('ruby', {}, t, el('rt', { textContent: r })) : t); }
 function wordRuby(w, tag = 'span') { const n = el(tag, { lang: 'ja' }); ruby(n, { t: w.d, k: w.d, r: w.dr || dict.readingOf(w) }, true); return n; }
@@ -257,30 +257,40 @@ function notesPage() {
 const reveal = new Set(); let showAll = false;
 function scenes() { const out = []; for (const e of past) { const s = out.at(-1); if (s && e.t - s.at(-1).t < 12e4) s.push(e); else out.push([e]); } return out; }
 function price(n) { let s = {}; try { s = JSON.parse(localStorage.getItem('yomikomi:spent')) || {}; } catch { /* none yet */ } const c = n * Math.max(set.model.includes('haiku') ? 0.0004 : 0.007, s.usd && s.n ? s.usd / s.n : 0); return c < 0.01 ? ', under 1 cent' : `, about $${c.toFixed(2)}`; }
-function reviewItem(e) {
-  const n = el('div', { className: 'line' }, bandImg(e)), open = showAll || reveal.has(e.id);
-  if (!usable(e.help)) return n;
-  for (const l of e.help.lines) {
-    const p = el('p', { className: 'jp', lang: 'ja' }); for (const w of l.words) ruby(p, w, true); if (!l.words.length) p.append(l.text);
-    n.append(p); if (open) { for (const g of langs()) n.append(el('p', { className: 'tr', lang: g, textContent: l[g] })); if (l.note) n.append(el('p', { className: 'note', textContent: set.lang === 'fr' && l.note_fr ? l.note_fr : l.note })); }
-  }
-  const i = past.indexOf(e);
-  n.append(el('div', { className: 'acts' }, showAll ? null : el('button', { textContent: open ? 'Hide translation' : 'Show translation', onclick: () => { if (open) reveal.delete(e.id); else reveal.add(e.id); const m = reviewItem(e); n.replaceWith(m); $('button', m)?.focus(); } }),
-    el('button', { textContent: 'Words', onclick: () => { closeOverlay(); Object.assign(view, { open: true, live: false, i, step: 2, sel: 0, error: '' }); render(); } })));
+// One text box as plain script. Before it is translated there is no text yet, so its picture stands in.
+function reviewItem(e, prev) {
+  const n = el('div', { className: 'beat' });
+  if (!usable(e.help)) { n.classList.add('raw'); n.append(bandImg(e)); return n; }
+  let who = usable(prev?.help) ? prev.help.lines.at(-1)?.speaker || '' : '';
+  e.help.lines.forEach((l, i) => {
+    const id = e.id + i, open = reveal.has(id), p = el('p', { className: 'jp', lang: 'ja' }); for (const w of l.words) ruby(p, w, true); if (!l.words.length) p.append(l.text);
+    if (l.speaker && l.speaker !== who) n.append(el('p', { className: 'who', lang: 'ja', textContent: l.speaker })); who = l.speaker;
+    const again = (at) => { const m = reviewItem(e, prev); n.replaceWith(m); m.querySelectorAll(at)[at === '.say' ? i : 0]?.focus({ preventScroll: true }); return m; };
+    const b = el('button', { className: 'say' + (open ? ' open' : ''), onclick: () => { if (open) reveal.delete(id); else reveal.add(id); again('.say'); } }, p); b.setAttribute('aria-expanded', open);
+    if (open || showAll) for (const g of langs()) if (l[g]) b.append(el('p', { className: 'tr', lang: g, textContent: l[g] }));
+    n.append(b);
+    if (open) {
+      const note = set.lang === 'fr' && l.note_fr ? l.note_fr : l.note; if (note) n.append(el('p', { className: 'note', textContent: note }));
+      const c = el('div', { className: 'chips' }); for (const w of l.words) if (w.c) c.append(el('button', { className: 'chip' + (words.has(wordId(w)) ? ' saved' : ''), onclick: async () => { await toggleWord(e, l, w); again('.say'); } }, wordRuby(w), ' ' + langs().map((g) => w[g]).join(' / '), dict.problem(w) ? el('span', { className: 'doubt', textContent: ' ?' }) : null)); n.append(c);
+    }
+  });
   return n;
 }
 function reviewPage(at) {
-  if (!core) return; const all = scenes(), k = Math.max(0, Math.min(all.length - 1, at ?? all.length - 1)), scene = all[k] || [], todo = scene.filter((e) => !usable(e.help));
-  const nodes = new Map(scene.map((e) => [e.id, reviewItem(e)]));
+  if (!core) return; const all = scenes(), k = Math.max(0, Math.min(all.length - 1, at ?? all.length - 1)), scene = (all[k] || []).filter((e, i, a) => !i || !e.sig || !a[i - 1].sig || compare(a[i - 1], e) !== 'same'), prev = (e) => scene[scene.indexOf(e) - 1], todo = scene.filter((e) => !usable(e.help));
+  const nodes = new Map(scene.map((e) => [e.id, reviewItem(e, prev(e))]));
   const when = scene[0] && new Date(scene[0].t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
   const go = row(`Translate this scene (${todo.length})`, async () => {
     if (!set.apiKey) return settingsPage(); if (go.dataset.on) return; go.dataset.on = '1'; let done = 0, bad = ''; const queue = [...todo];
-    const work = async () => { for (let e; !bad && go.isConnected && (e = queue.shift());) { while (jobs.has(e.id)) await new Promise((r) => setTimeout(r, 200)); bad ||= (await requestHelp(e, false)) || ''; done++; go.firstChild.data = `Translating ${done} of ${todo.length}…`; for (const x of scene) if (usable(x.help) && !nodes.get(x.id).querySelector('.jp')) { const m = reviewItem(x); nodes.get(x.id).replaceWith(m); nodes.set(x.id, m); } } };
+    const work = async () => { for (let e; !bad && go.isConnected && (e = queue.shift());) { while (jobs.has(e.id)) await new Promise((r) => setTimeout(r, 200)); bad ||= (await requestHelp(e, false)) || ''; done++; go.firstChild.data = `Translating ${done} of ${todo.length}…`; for (const x of scene) if (usable(x.help) && nodes.get(x.id).classList.contains('raw')) { const m = reviewItem(x, prev(x)); nodes.get(x.id).replaceWith(m); nodes.set(x.id, m); } } };
     await Promise.all([work(), work(), work()]); if (bad) toast(bad); if (go.isConnected) reviewPage(k);
   }, `${todo.length === 1 ? '1 text box' : todo.length + ' text boxes'}${price(todo.length)}`, 'main');
-  showPage([el('h1', { textContent: 'Review' }), scene.length ? el('p', { className: 'tr', textContent: `Scene ${k + 1} of ${all.length}, ${when}` }) : el('p', { className: 'tr', textContent: 'Play for a while. The dialogue you see is recorded and waits for you here.' }),
-    todo.length ? go : scene.length ? row(showAll ? 'Hide all translations' : 'Show all translations', () => { showAll = !showAll; reviewPage(k); }) : null,
-    el('div', { className: 'two' }, k > 0 ? row('Earlier scene', () => reviewPage(k - 1)) : null, k < all.length - 1 ? row('Later scene', () => reviewPage(k + 1)) : null), row('Back to game', closeOverlay), ...nodes.values()].filter(Boolean), closeOverlay);
+  const small = (t, f, off) => el('button', { className: 'small', textContent: t, onclick: f, disabled: !!off });
+  const head = el('div', { className: 'head' }, el('span', {}, scene.length ? when : 'Review'),
+    all.length > 1 ? el('span', { className: 'pages' }, small('◀', () => reviewPage(k - 1), k === 0), `${k + 1} / ${all.length}`, small('▶', () => reviewPage(k + 1), k === all.length - 1)) : null,
+    scene.some((e) => usable(e.help)) ? small(showAll ? 'Hide translations' : 'Show translations', () => { const y = overlay.scrollTop; showAll = !showAll; reviewPage(k); overlay.scrollTop = y; }) : null, small('Close', closeOverlay));
+  showPage([head, scene.length ? null : el('p', { className: 'tr', textContent: 'Play for a while. The dialogue you see is recorded and waits for you here.' }), todo.length ? go : null, el('div', { className: 'script' }, ...nodes.values())].filter(Boolean), closeOverlay);
+  if (!todo.length) $('.say', overlay)?.focus({ preventScroll: true });
 }
 const choice = (name, key, opts, sub) => { const s = el('select', { ariaLabel: name }); for (const [v, t] of opts) s.append(el('option', { value: v, textContent: t })); s.value = String(set[key]); s.onchange = () => { set[key] = typeof db.defaults[key] === 'boolean' ? s.value === 'true' : s.value; keep(); render(); }; return el('div', { className: 'set' }, el('span', {}, name, sub ? el('small', { textContent: sub }) : null), s); };
 const YN = [['true', 'On'], ['false', 'Off']];
@@ -340,7 +350,7 @@ function act(b) { // one press
   if (b === 'review') { if (core && !overlay.classList.contains('on')) { if (view.open) close(); reviewPage(); } return; }
   if (b === 'menu') { if (overlay.classList.contains('on')) backTo?.(); else menu(); return; }
   if (overlay.classList.contains('on')) {
-    const f = [...overlay.querySelectorAll('button,select,input,textarea')], i = f.indexOf(document.activeElement);
+    const f = [...overlay.querySelectorAll('button:not(:disabled),select,input,textarea')], i = f.indexOf(document.activeElement);
     if (b === 'down' || b === 'right') f[Math.min(f.length - 1, i + 1)]?.focus(); else if (b === 'up' || b === 'left') f[Math.max(0, i - 1)]?.focus(); else if (b === 'a') document.activeElement?.click?.(); else if (b === 'b') backTo?.(); return;
   }
   if (b === 'step' || b === 'full') return help(b); if (b === 'older') return browse(-1); if (b === 'newer') return browse(1);

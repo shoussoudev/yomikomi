@@ -11,7 +11,7 @@
 - R2 = step by step (furigana, words, translation). L2 = everything. Right stick = earlier dialogue. All can be changed.
 - Panel at the bottom by default; the picture slides up so the text box stays visible. Top or automatic in settings.
 - Dialogue is saved while playing. Help is prepared ahead while the player keeps using it (asked within the last 10 text boxes), because waiting at each line felt slow; settings: often / always / never. Answers are streamed and shown as they arrive. English, French or both.
-- Review mode: play without help while dialogue is recorded, then read the whole scene (V / L3, or the menu) and translate it in one go. Scenes split after 2 minutes without new text. Translations start hidden.
+- Review mode: play without help while dialogue is recorded, then read the whole scene (V / L3, or the menu) and translate it in one go. Scenes split after 2 minutes without new text. Shown as a flat script without the game's boxes (pictures only for lines not translated yet); translations start hidden, a line opens to its translation and words.
 - Backups (`.yomikomi`, gzipped JSON) leave out games and the API key; the Android version should read the same file.
 - Haiku invents kanji compounds from kana (real case: はかばね read as 墓骸 instead of 墓場 + ね). `js/dict.js` checks every word against JMdict; a failed check triggers one more request with dictionary candidates; words still failing get a red ?. "Read again" uses Sonnet 5.6.
 - Look: dialogue-box logo (よ and ▼ in `icon.svg`) in Famicom colours: cream, burgundy, gold, black. Not close to Nintendo's own logos. Word colours to come: known = plain, learning = gold, new = burgundy.

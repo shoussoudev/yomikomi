@@ -59,9 +59,10 @@ await pg.evaluate(() => { yomi.set.ahead = 'off'; }); await key('x', 3500); asse
 fs.writeFileSync(out + '/request.json', JSON.stringify(await pg.evaluate(() => window.sent.at(-1))));
 // play without help, then review the scene
 await pg.evaluate(() => { yomi.set.ahead = 'off'; }); await key('v', 400); await shot('19-review'); assert.match(await pg.textContent('.page'), /Translate this scene \(1\)/); assert(!/Il y a une grotte/.test(await pg.textContent('.page')), 'translations start hidden');
-n = await sent(); await pg.click('text=Translate this scene'); await pg.waitForSelector('text=Show all translations', { timeout: 8000 }); assert.equal(await sent(), n + 1);
-await pg.click('.acts >> text=Show translation'); assert.match(await pg.textContent('.page'), /Il y a une grotte/); await pg.click('text=Show all translations'); await pg.waitForTimeout(150); await shot('20-reviewed');
-await pg.click('.acts >> text=Words'); assert.match(await text(), /洞窟/); await key('z'); await pg.evaluate(() => { yomi.set.ahead = 'auto'; });
+n = await sent(); await pg.click('text=Translate this scene'); await pg.waitForSelector('text=Translate this scene', { state: 'detached', timeout: 8000 }).catch(() => {}); await pg.waitForFunction(() => !document.querySelector('.raw'), null, { timeout: 8000 }); await pg.waitForTimeout(200); assert.equal(await sent(), n + 1);
+assert.equal(await pg.locator('.script img').count(), 0, 'plain script, no pictures'); assert(!/Il y a une grotte/.test(await pg.textContent('.script')));
+await pg.locator('.say').last().click(); assert.match(await pg.textContent('.script'), /Il y a une grotte/); assert((await pg.locator('.script .chip').count()) >= 3); await pg.click('text=Show translations'); await pg.waitForTimeout(150); await shot('20-reviewed'); await pg.click('text=Hide translations'); await pg.click('.head >> text=Close');
+await pg.evaluate(() => { yomi.set.ahead = 'auto'; });
 // an invented word is caught and corrected
 await pg.evaluate(() => { yomi.set.ahead = 'off'; window.badOnce = true; }); await key('x', 3500); n = await sent(); await key('Space', 0); await pg.waitForSelector('text=Checking a doubtful word', { timeout: 4000 }); await pg.waitForTimeout(1700); assert.equal(await sent(), n + 2);
 assert.match(await pg.evaluate(() => window.sent.at(-1).messages[2].content), /洞骸.*does not exist.*どうくつ=洞窟/s); assert.match(await text(), /洞窟/); assert(!/洞骸/.test(await text()));
