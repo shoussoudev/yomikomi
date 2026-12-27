@@ -13,6 +13,7 @@
 - Dialogue is saved while playing. Help is prepared ahead while the player keeps using it (asked within the last 10 text boxes), because waiting at each line felt slow; settings: often / always / never. Answers are streamed and shown as they arrive. English, French or both.
 - Review mode: play without help while dialogue is recorded, then read the whole scene (V / L3, or the menu) and translate it in one go. Scenes split after 2 minutes without new text. Translations start hidden.
 - Backups (`.yomikomi`, gzipped JSON) leave out games and the API key; the Android version should read the same file.
+- Haiku invents kanji compounds from kana (real case: はかばね read as 墓骸 instead of 墓場 + ね). `js/dict.js` checks every word against JMdict; a failed check triggers one more request with dictionary candidates; words still failing get a red ?. "Read again" uses Sonnet 5.6.
 - Model: Claude Haiku 5.5, one request per text box (reading and translation together).
 
 ## Order of work

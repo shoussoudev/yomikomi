@@ -6,12 +6,14 @@ const pg = await b.newPage({ viewport: { width: 1180, height: 860 } }); const er
 pg.on('pageerror', (e) => { errs.push(e.message); console.log('PAGE', e.stack); }); pg.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
 // Fake Claude: streams the answer over about 1.2 seconds.
 const line = JSON.parse(fs.readFileSync('demo/help.json'))[1].lines[0];
-const init = (line) => {
+const init = (first) => {
   window.sent = []; const real = window.fetch;
   window.fetch = async (u, o) => {
     if (!String(u).startsWith('https://api.anthropic.com')) return real(u, o);
     const body = JSON.parse(o.body); window.sent.push(body);
     if (o.headers['x-api-key'] === 'bad') return new Response('{"error":{"message":"x"}}', { status: 401 });
+    let line = window.lines?.[window.sent.length - 1 - window.from] || first;
+    const bad = window.badOnce && !body.messages[1]; if (bad) line = { ...line, words: line.words.map((w) => (w.t === 'どうくつ' ? { ...w, k: '洞骸', d: '洞骸' } : w)) };
     const g = ['en', 'fr'].filter((l) => body.output_config.format.schema.properties.lines.items.properties[l]);
     const text = JSON.stringify({ lines: [{ speaker: '', text: line.text, words: line.words.map((w) => (w.c ? [w.t, w.k, w.r, w.d, ...g.map((l) => w[l])].join('|') : w.t)), ...Object.fromEntries(g.map((l) => [l, line[l]])), note: '' }] });
     const ev = (d) => `event: ${d.type}\ndata: ${JSON.stringify(d)}\n\n`, enc = new TextEncoder(), wait = (ms) => new Promise((k) => setTimeout(k, ms));
@@ -42,7 +44,7 @@ await key('z', 100); await pg.waitForTimeout(200); const f1 = await pg.evaluate(
 await key('x', 2800); await key('Space'); assert.match(await text(), /宝箱/, 'follows the game'); await key('z');
 await pg.selectOption('#device', 'rp2s'); await key('Escape', 300); await shot('10-menu'); await pg.click('text=Save 1'); await pg.waitForTimeout(300); await key('x', 2500); await key('Escape', 300); await pg.click('text=Load 1'); await pg.waitForTimeout(200);
 assert.equal(await pg.evaluate(() => yomi.core.ram()[0x10]), 4, 'state loads');
-await key('Escape', 300); await pg.click('text=Saved words'); await pg.waitForTimeout(200); await shot('11-words'); await key('Escape', 300); await pg.click('.row >> text=Settings'); await pg.waitForTimeout(200); await shot('12-settings'); await key('Escape'); await key('Escape');
+await key('Escape', 300); await pg.click('text=Saved words'); await pg.waitForTimeout(200); assert.match(await pg.innerHTML('.word'), /<rt>/); await shot('11-words'); await key('Escape', 300); await pg.click('.row >> text=Settings'); await pg.waitForTimeout(200); await shot('12-settings'); await key('Escape'); await key('Escape');
 // a game without prepared help goes to Claude
 await pg.setInputFiles('#file', { name: 'mygame.sfc', mimeType: 'application/octet-stream', buffer: fs.readFileSync('demo/yomi.sfc') }); await pg.waitForTimeout(3500);
 await key('Space'); assert.match(await text(), /API key/); await shot('13-nokey'); assert.equal(await sent(), 0); await key('z');
@@ -60,6 +62,10 @@ await pg.evaluate(() => { yomi.set.ahead = 'off'; }); await key('v', 400); await
 n = await sent(); await pg.click('text=Translate this scene'); await pg.waitForSelector('text=Show all translations', { timeout: 8000 }); assert.equal(await sent(), n + 1);
 await pg.click('.acts >> text=Show translation'); assert.match(await pg.textContent('.page'), /Il y a une grotte/); await pg.click('text=Show all translations'); await pg.waitForTimeout(150); await shot('20-reviewed');
 await pg.click('.acts >> text=Words'); assert.match(await text(), /洞窟/); await key('z'); await pg.evaluate(() => { yomi.set.ahead = 'auto'; });
+// an invented word is caught and corrected
+await pg.evaluate(() => { yomi.set.ahead = 'off'; window.badOnce = true; }); await key('x', 3500); n = await sent(); await key('Space', 0); await pg.waitForSelector('text=Checking a doubtful word', { timeout: 4000 }); await pg.waitForTimeout(1700); assert.equal(await sent(), n + 2);
+assert.match(await pg.evaluate(() => window.sent.at(-1).messages[2].content), /洞骸.*does not exist.*どうくつ=洞窟/s); assert.match(await text(), /洞窟/); assert(!/洞骸/.test(await text()));
+await key('f', 200); await shot('21-furigana-words'); assert((await pg.locator('.chip rt').count()) >= 3); await pg.evaluate(() => { window.badOnce = false; }); n = await sent(); await pg.click('text=Read again'); await pg.waitForTimeout(1900); assert.equal(await pg.evaluate(() => window.sent.at(-1).model), 'claude-sonnet-5-6'); assert.match(await text(), /洞窟/); await key('z'); await pg.evaluate(() => { yomi.set.ahead = 'auto'; });
 // backup: export, wipe, restore
 await key('Escape', 300); await pg.click('text=Save 2'); await pg.waitForTimeout(300); await key('Escape', 300); await pg.click('.row >> text=Settings'); await pg.waitForTimeout(200); await pg.click('.row >> text=Backup'); await pg.waitForTimeout(400); await shot('17-backup');
 const [dl] = await Promise.all([pg.waitForEvent('download'), pg.click('text=Export a backup')]); assert.match(dl.suggestedFilename(), /^yomikomi-\d{4}-\d\d-\d\d\.yomikomi$/); await dl.saveAs(out + '/b.yomikomi');
@@ -69,7 +75,7 @@ await other.setInputFiles('#restore', { name: 'x.yomikomi', mimeType: 'applicati
 await other.setInputFiles('#restore', out + '/b.yomikomi'); await other.waitForSelector('text=Restore this backup?'); await other.screenshot({ path: out + '/18-restore.png' }); await other.click('.row >> text=/^Restore$/'); await other.waitForTimeout(700); assert.match(await other.textContent('#toast'), /Backup restored/);
 assert(!/mygame/.test(await other.textContent('.home'))); await other.click('text=Saved words'); await other.waitForTimeout(200); assert.match(await other.textContent('.page'), /洞窟/);
 await other.setInputFiles('#file', { name: 'mygame.sfc', mimeType: 'application/octet-stream', buffer: fs.readFileSync('demo/yomi.sfc') }); await other.waitForTimeout(1200); assert((await other.evaluate(() => yomi.past.filter((e) => e.help).length)) > 0, 'dialogue came back');
-await other.keyboard.press('Escape'); await other.waitForTimeout(400); await other.click('text=Load 2'); await other.waitForTimeout(300); assert.equal(await other.evaluate(() => yomi.core.ram()[0x10]), 2, 'save state came back'); await other.close();
+await other.keyboard.press('Escape'); await other.waitForTimeout(400); await other.click('text=Load 2'); await other.waitForTimeout(300); assert.equal(await other.evaluate(() => yomi.core.ram()[0x10]), 3, 'save state came back'); await other.close();
 await pg.evaluate(() => { yomi.set.lang = 'fr'; });
 await pg.setInputFiles('#file', { name: 'test.nes', mimeType: 'application/octet-stream', buffer: fs.readFileSync('tests/test.nes') }); await pg.waitForTimeout(1500); await key('Space', 1800); await shot('15-nes'); assert.match(await text(), /村/);
 await pg.reload(); await pg.waitForSelector('.home'); assert.match(await pg.textContent('.home'), /mygame/, 'games are remembered');

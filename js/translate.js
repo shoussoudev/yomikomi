@@ -1,9 +1,10 @@
 // One request per text box: Claude reads the screenshot and returns readings, words and translation together.
+import { hira } from './dict.js';
 const LANG = { en: 'English', fr: 'French' };
 const obj = (properties) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
 const S = { type: 'string' };
 
-export function buildRequest({ model, langs, image, game, notes, before }) {
+export function buildRequest({ model, langs, image, game, notes, before, retry }) {
   const tr = Object.fromEntries(langs.map((l) => [l, S]));
   const schema = obj({ lines: { type: 'array', items: obj({ speaker: S, text: S, words: { type: 'array', items: S }, ...tr, note: S }) } });
   const names = langs.map((l) => LANG[l]).join(' and '), ex = { en: 'cave', fr: 'grotte' };
@@ -12,6 +13,7 @@ Rules:
 - Read the dialogue or message box. If there is none, read the menu or the text that matters most. Ignore decoration. If there is no Japanese text, return an empty "lines" list. Never invent text you cannot see.
 - Old fonts are tiny. Check small marks (dakuten, handakuten, small っゃゅょ) against what makes sense.
 - "lines": one item per sentence or speech. "speaker": the name shown, or "". "text": exactly as on screen, without line breaks.
+- These games write mostly in kana, with spaces between phrases. A phrase is usually a word plus particles or a sentence ending, so split those off: はかばね。 is はかば (墓場) + ね, and かみがみや is かみがみ (神々) + や. Use kanji only for words that really exist in a dictionary and fit the kana exactly. Never build a new kanji compound. If you are unsure, leave the word in kana.
 - "words": the whole sentence cut into words, in order, nothing left out, so that joining the first part of every item gives "text". Keep a verb or adjective together with its endings. Each item is one string:
   a word worth learning: "as on screen|same form in normal modern spelling, with kanji where usual|its reading in hiragana|dictionary form in normal spelling|${langs.map((l) => 'short meaning here in ' + LANG[l]).join('|')}", for example "どうくつ|洞窟|どうくつ|洞窟|${langs.map((l) => ex[l]).join('|')}";
   a proper name: "as on screen|normal spelling|reading in hiragana";
@@ -25,7 +27,7 @@ Rules:
   }
   content.push({ type: 'text', text: `Game: ${game}.${notes ? `\nPlayer's notes about the game: ${notes}` : ''}\nExplain the text in this screenshot:` }, img(image));
   return {
-    model, max_tokens: 8000, system, messages: [{ role: 'user', content }],
+    model, max_tokens: 8000, system, messages: [{ role: 'user', content }, ...(retry ? [{ role: 'assistant', content: retry.raw }, { role: 'user', content: retry.why }] : [])],
     ...(model.includes('haiku-5-5') ? { thinking: { type: 'disabled' } } : {}),
     output_config: { ...(model.includes('haiku') ? {} : { effort: 'low' }), format: { type: 'json_schema', schema } },
   };
@@ -93,10 +95,9 @@ export async function translate(opts, apiKey, onPart, signal) {
   }
   if (reason === 'max_tokens') throw fail('This screen has too much text to explain at once.', 400);
   let out; try { out = JSON.parse(text); } catch { throw new Error('Claude did not send a usable answer. Try again.'); }
-  return { lines: unpack(out, opts.langs), langs: opts.langs, usage };
+  return { lines: unpack(out, opts.langs), langs: opts.langs, usage, raw: text };
 }
 
-const hira = (s) => s.replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
 const KANJI = /[々㐀-鿿]/;
 // [text, reading] pieces, with furigana only above the kanji
 export function furigana(k, r) {
