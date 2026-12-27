@@ -1,0 +1,579 @@
+{
+ "source": "https://jiten.moe",
+ "licence": "CC BY-SA 4.0",
+ "games": [
+  {
+   "id": 107635,
+   "title": "Mother",
+   "romaji": "Mother",
+   "english": "Mother",
+   "year": 1989,
+   "level": 2.38,
+   "chars": 21866,
+   "words": 2064,
+   "kanji": 701,
+   "sys": [
+    "nes"
+   ],
+   "match": "(?<!earth)^mother(?! ?[123]| 1)"
+  },
+  {
+   "id": 356,
+   "title": "ドラゴンクエスト",
+   "romaji": "Dragon Quest",
+   "english": "Dragon Quest",
+   "year": 1993,
+   "level": 0.62,
+   "chars": 11038,
+   "words": 1067,
+   "kanji": 319,
+   "sys": [
+    "snes",
+    "nes"
+   ],
+   "match": "dragon ?quest(?! ?([2-9]|i|v|x|monsters))|ドラゴンクエスト(?![ 　]*([2-9IVX]))|dragon ?quest i ?&|ドラゴンクエストI・II"
+  },
+  {
+   "id": 360,
+   "title": "ドラゴンクエストII 悪霊の神々",
+   "romaji": "Dragon Quest II Akuryou no Kamigami",
+   "english": "Dragon Quest II: Luminaries of the Legendary Line",
+   "year": 1993,
+   "level": 1.95,
+   "chars": 24287,
+   "words": 1727,
+   "kanji": 430,
+   "sys": [
+    "snes",
+    "nes"
+   ],
+   "match": "dragon ?quest (ii|2)\\b|ドラゴンクエスト ?(II|2)(?!I)"
+  },
+  {
+   "id": 320,
+   "title": "ドラゴンクエストIII そして伝説へ…",
+   "romaji": "Dragon Quest III: Soshite Densetsu e...",
+   "english": "Dragon Warrior III: The Seeds of Salvation",
+   "year": 1988,
+   "level": 2.89,
+   "chars": 52120,
+   "words": 3391,
+   "kanji": 852,
+   "sys": [
+    "nes",
+    "snes"
+   ],
+   "match": "dragon ?quest (iii|3)\\b|ドラゴンクエスト ?(III|3)"
+  },
+  {
+   "id": 350,
+   "title": "ドラゴンクエスト IV 導かれし者たち",
+   "romaji": "Dragon Quest IV: Michibikareshi Mono-tachi",
+   "english": "Dragon Quest IV",
+   "year": 1990,
+   "level": 2.52,
+   "chars": 31262,
+   "words": 1878,
+   "kanji": 535,
+   "sys": [
+    "nes"
+   ],
+   "match": "dragon ?quest (iv|4)\\b|ドラゴンクエスト ?(IV|4)"
+  },
+  {
+   "id": 321,
+   "title": "ドラゴンクエストV 天空の花嫁",
+   "romaji": "Dragon Quest V: Tenkuu no Hanayome",
+   "english": "Dragon Quest V: Hand of the Heavenly Bride",
+   "year": 1992,
+   "level": 2.3,
+   "chars": 125800,
+   "words": 4821,
+   "kanji": 945,
+   "sys": [
+    "snes"
+   ],
+   "match": "dragon ?quest (v|5)\\b|ドラゴンクエスト ?(V(?!I)|5)"
+  },
+  {
+   "id": 344,
+   "title": "ドラゴンクエストVI 幻の大地",
+   "romaji": "Dragon Quest VI: Maboroshi no Daichi",
+   "english": "Dragon Quest VI: Realms of Revelation",
+   "year": 1995,
+   "level": 2.43,
+   "chars": 309728,
+   "words": 8848,
+   "kanji": 1091,
+   "sys": [
+    "snes"
+   ],
+   "match": "dragon ?quest (vi|6)\\b|ドラゴンクエスト ?(VI(?!I)|6)"
+  },
+  {
+   "id": 337,
+   "title": "ファイナルファンタジー",
+   "romaji": "Final Fantasy",
+   "english": "Final Fantasy",
+   "year": 1989,
+   "level": 1.9,
+   "chars": 14455,
+   "words": 1365,
+   "kanji": 592,
+   "sys": [
+    "nes"
+   ],
+   "match": "final ?fantasy(?! ?([2-9]|i|v|x|mystic|usa|tactics))|ファイナルファンタジー(?![ 　]*([2-9IVXU]))"
+  },
+  {
+   "id": 353,
+   "title": "ファイナルファンタジー II",
+   "romaji": "Final Fantasy II",
+   "english": "Final Fantasy II",
+   "year": 1988,
+   "level": 1.43,
+   "chars": 28086,
+   "words": 2053,
+   "kanji": 763,
+   "sys": [
+    "nes"
+   ],
+   "match": "final ?fantasy (ii|2)\\b|ファイナルファンタジー ?(II(?!I)|2)"
+  },
+  {
+   "id": 364,
+   "title": "ファイナルファンタジー III",
+   "romaji": "Final Fantasy III",
+   "english": "Final Fantasy III",
+   "year": 1990,
+   "level": 2.07,
+   "chars": 29389,
+   "words": 1893,
+   "kanji": 732,
+   "sys": [
+    "nes"
+   ],
+   "match": "final ?fantasy (iii|3)\\b|ファイナルファンタジー ?(III|3)"
+  },
+  {
+   "id": 357,
+   "title": "ファイナルファンタジー IV",
+   "romaji": "Final Fantasy IV",
+   "english": "Final Fantasy IV",
+   "year": 1991,
+   "level": 2.36,
+   "chars": 42747,
+   "words": 3123,
+   "kanji": 992,
+   "sys": [
+    "snes"
+   ],
+   "match": "final ?fantasy (iv|4)\\b|ファイナルファンタジー ?(IV|4)"
+  },
+  {
+   "id": 340,
+   "title": "ファイナルファンタジー V",
+   "romaji": "Final Fantasy V",
+   "english": "Final Fantasy V",
+   "year": 1992,
+   "level": 2.17,
+   "chars": 51064,
+   "words": 2726,
+   "kanji": 839,
+   "sys": [
+    "snes"
+   ],
+   "match": "final ?fantasy (v|5)\\b|ファイナルファンタジー ?(V(?!I)|5)"
+  },
+  {
+   "id": 330,
+   "title": "ファイナルファンタジー VI",
+   "romaji": "Final Fantasy VI",
+   "english": "Final Fantasy VI",
+   "year": 1994,
+   "level": 2.49,
+   "chars": 54451,
+   "words": 3849,
+   "kanji": 1031,
+   "sys": [
+    "snes"
+   ],
+   "match": "final ?fantasy (vi|6)\\b|ファイナルファンタジー ?(VI(?!I)|6)"
+  },
+  {
+   "id": 123684,
+   "title": "ファイアーエムブレム 暗黒竜と光の剣",
+   "romaji": "Fire Emblem: Ankoku Ryuu to Hikari no Tsurugi",
+   "english": "Fire Emblem: Shadow Dragon and the Blade of Light",
+   "year": 1990,
+   "level": 2.59,
+   "chars": 23466,
+   "words": 1979,
+   "kanji": 551,
+   "sys": [
+    "nes"
+   ],
+   "match": "fire ?emblem.*ankoku|ファイアーエムブレム.*暗黒竜"
+  },
+  {
+   "id": 123685,
+   "title": "ファイアーエムブレム 紋章の謎",
+   "romaji": "Fire Emblem: Monshou no Nazo",
+   "english": "Fire Emblem: Mystery of the Emblem",
+   "year": 1994,
+   "level": 2.46,
+   "chars": 47404,
+   "words": 2997,
+   "kanji": 657,
+   "sys": [
+    "snes"
+   ],
+   "match": "fire ?emblem.*monsh?ou|ファイアーエムブレム.*紋章"
+  },
+  {
+   "id": 123686,
+   "title": "ファイアーエムブレム 聖戦の系譜",
+   "romaji": "Fire Emblem: Seisen no Keifu",
+   "english": "Fire Emblem: Genealogy of the Holy War",
+   "year": 1996,
+   "level": 2.72,
+   "chars": 68098,
+   "words": 3482,
+   "kanji": 766,
+   "sys": [
+    "snes"
+   ],
+   "match": "fire ?emblem.*seisen|ファイアーエムブレム.*聖戦"
+  },
+  {
+   "id": 152021,
+   "title": "ゼルダの伝説 神々のトライフォース",
+   "romaji": "Zeruda no Densetsu Kamigami no Triforce",
+   "english": "The Legend of Zelda: A Link to the Past",
+   "year": 1991,
+   "level": 1.76,
+   "chars": 10924,
+   "words": 1093,
+   "kanji": 239,
+   "sys": [
+    "snes"
+   ],
+   "match": "zelda.*(kamigami|triforce)|ゼルダの伝説.*神々"
+  },
+  {
+   "id": 134330,
+   "title": "46億年物語 はるかなるエデンへ",
+   "romaji": "46-okunen Monogatari - Haruka Naru Eden e",
+   "english": "E.V.O.: Search for Eden",
+   "year": 1992,
+   "level": 2.57,
+   "chars": 9890,
+   "words": 984,
+   "kanji": 40,
+   "sys": [
+    "snes"
+   ],
+   "match": "46 ?okunen|46億年"
+  },
+  {
+   "id": 152020,
+   "title": "ガイア幻想紀",
+   "romaji": "Gaia Gensouki",
+   "english": "Illusion of Gaia",
+   "year": 1993,
+   "level": 2.08,
+   "chars": 58934,
+   "words": 3758,
+   "kanji": 664,
+   "sys": [
+    "snes"
+   ],
+   "match": "gaia ?gensou?ki|ガイア幻想紀"
+  },
+  {
+   "id": 367,
+   "title": "聖剣伝説 2",
+   "romaji": "Seiken Densetsu 2",
+   "english": "Secret of Mana",
+   "year": 1993,
+   "level": 1.98,
+   "chars": 39245,
+   "words": 2773,
+   "kanji": 222,
+   "sys": [
+    "snes"
+   ],
+   "match": "seiken ?densetsu (ii|2)\\b|聖剣伝説 ?(II|2)"
+  },
+  {
+   "id": 134329,
+   "title": "スーパーメトロイド",
+   "romaji": "Super Metroid",
+   "english": "Super Metroid",
+   "year": 1994,
+   "level": 3.65,
+   "chars": 412,
+   "words": 89,
+   "kanji": 82,
+   "sys": [
+    "snes"
+   ],
+   "match": "super ?metroid|スーパーメトロイド"
+  },
+  {
+   "id": 107636,
+   "title": "Mother 2 ギーグの逆襲",
+   "romaji": "Mother 2",
+   "english": "EarthBound",
+   "year": 1994,
+   "level": 2.6,
+   "chars": 119812,
+   "words": 6142,
+   "kanji": 1198,
+   "sys": [
+    "snes"
+   ],
+   "match": "mother (2|ii)\\b|mother2|マザー2|ギーグの逆襲"
+  },
+  {
+   "id": 160001,
+   "title": "ブレス オブ ファイアII 使命の子",
+   "romaji": "Breath of Fire II Shimei no Ko",
+   "english": "Breath of Fire II",
+   "year": 1994,
+   "level": 3.1,
+   "chars": 119832,
+   "words": 5160,
+   "kanji": 176,
+   "sys": [
+    "snes"
+   ],
+   "match": "breath of fire (ii|2)\\b|ブレス ?オブ ?ファイア ?(II|2)"
+  },
+  {
+   "id": 168053,
+   "title": "伝説のオウガバトル The March of the Black Queen",
+   "romaji": "Densetsu no Ogre Battle The March of the Black Queen",
+   "english": "Ogre Battle: The March of the Black Queen",
+   "year": 1993,
+   "level": 2.77,
+   "chars": 84433,
+   "words": 4370,
+   "kanji": 756,
+   "sys": [
+    "snes"
+   ],
+   "match": "densetsu no ogre|伝説のオウガ"
+  },
+  {
+   "id": 168093,
+   "title": "タクティクスオウガ",
+   "romaji": "Tactics Ogre",
+   "english": "Tactics Ogre: Let Us Cling Together",
+   "year": 1995,
+   "level": 3.42,
+   "chars": 198696,
+   "words": 7849,
+   "kanji": 1573,
+   "sys": [
+    "snes"
+   ],
+   "match": "tactics ?ogre|タクティクスオウガ"
+  },
+  {
+   "id": 107616,
+   "title": "クロノ・トリガー",
+   "romaji": "Kurono Torigaa",
+   "english": "Chrono Trigger",
+   "year": 1995,
+   "level": 1.98,
+   "chars": 93560,
+   "words": 5336,
+   "kanji": 497,
+   "sys": [
+    "snes"
+   ],
+   "match": "chrono ?trigger|クロノ・?トリガー"
+  },
+  {
+   "id": 168083,
+   "title": "ミスティックアーク",
+   "romaji": "Mystic Ark",
+   "english": "Mystic Ark",
+   "year": 1995,
+   "level": 2.69,
+   "chars": 119063,
+   "words": 5241,
+   "kanji": 230,
+   "sys": [
+    "snes"
+   ],
+   "match": "mystic ?ark|ミスティックアーク"
+  },
+  {
+   "id": 139973,
+   "title": "テイルズ オブ ファンタジア",
+   "romaji": "Tales of Phantasia",
+   "english": "Tales of Phantasia",
+   "year": 1995,
+   "level": 2.7,
+   "chars": 149236,
+   "words": 6606,
+   "kanji": 1374,
+   "sys": [
+    "snes"
+   ],
+   "match": "tales of phantasia|テイルズ ?オブ ?ファンタジア"
+  },
+  {
+   "id": 167450,
+   "title": "フロントミッションシリーズ ガンハザード",
+   "romaji": "Front Mission: Gun Hazard",
+   "english": "Front Mission: Gun Hazard",
+   "year": 1996,
+   "level": 2.45,
+   "chars": 90970,
+   "words": 4316,
+   "kanji": 882,
+   "sys": [
+    "snes"
+   ],
+   "match": "gun ?hazard|ガンハザード"
+  },
+  {
+   "id": 107632,
+   "title": "スーパーマリオRPG",
+   "romaji": "Super Mario RPG",
+   "english": "Super Mario RPG: Legend of the Seven Stars",
+   "year": 1996,
+   "level": 1.49,
+   "chars": 68042,
+   "words": 4417,
+   "kanji": 423,
+   "sys": [
+    "snes"
+   ],
+   "match": "super ?mario ?rpg|スーパーマリオ ?RPG"
+  },
+  {
+   "id": 107633,
+   "title": "ルドラの秘宝",
+   "romaji": "Rudora no Hihou",
+   "english": "Rudra no Hihou",
+   "year": 1996,
+   "level": 2.44,
+   "chars": 158319,
+   "words": 5990,
+   "kanji": 730,
+   "sys": [
+    "snes"
+   ],
+   "match": "rudra|ルドラの秘宝"
+  },
+  {
+   "id": 168045,
+   "title": "スターオーシャン",
+   "romaji": "Star Ocean",
+   "english": "Star Ocean",
+   "year": 1996,
+   "level": 3.09,
+   "chars": 79473,
+   "words": 4576,
+   "kanji": 1153,
+   "sys": [
+    "snes"
+   ],
+   "match": "star ?ocean|スターオーシャン"
+  },
+  {
+   "id": 107637,
+   "title": "Mother 3",
+   "romaji": "Mother 3",
+   "english": "Mother 3",
+   "year": 2006,
+   "level": 1.63,
+   "chars": 65056,
+   "words": 3824,
+   "kanji": 265,
+   "sys": [
+    "gba"
+   ],
+   "match": "mother (3|iii)\\b|mother3"
+  },
+  {
+   "id": 114676,
+   "title": "ゼルダの伝説 夢をみる島DX",
+   "romaji": "Zeruda no Densetsu Yume wo Miru Shima DX",
+   "english": "The Legend of Zelda: Link's Awakening DX",
+   "year": 1998,
+   "level": 0.99,
+   "chars": 21438,
+   "words": 1788,
+   "kanji": 0,
+   "sys": [
+    "gb"
+   ],
+   "match": "zelda.*yume|夢をみる島"
+  },
+  {
+   "id": 124648,
+   "title": "カエルの為に鐘は鳴る",
+   "romaji": "Kaeru no Tame ni Kane wa Naru",
+   "english": "The Frog for Whom the Bell Tolls",
+   "year": 1992,
+   "level": 2.34,
+   "chars": 40296,
+   "words": 2577,
+   "kanji": 94,
+   "sys": [
+    "gb"
+   ],
+   "match": "kaeru no tame|カエルの為"
+  },
+  {
+   "id": 114018,
+   "title": "ポケットモンスター 赤",
+   "romaji": "Pokemon Red",
+   "english": "Pokémon Red Version",
+   "year": 1996,
+   "level": 2.31,
+   "chars": 64141,
+   "words": 3932,
+   "kanji": 1,
+   "sys": [
+    "gb"
+   ],
+   "match": "pocket ?monsters? (aka|red)|ポケットモンスター ?赤"
+  },
+  {
+   "id": 127661,
+   "title": "ぼくのなつやすみ",
+   "romaji": "Boku no Natsuyasumi",
+   "english": "Boku no Natsuyasumi",
+   "year": 2000,
+   "level": 1.69,
+   "chars": 24495,
+   "words": 2346,
+   "kanji": 845,
+   "sys": [
+    "ps1"
+   ],
+   "match": "boku no natsu|ぼくのなつやすみ"
+  },
+  {
+   "id": 131376,
+   "title": "ファイナルファンタジーIX",
+   "romaji": "Final Fantasy IX",
+   "english": "Final Fantasy IX",
+   "year": 2000,
+   "level": 2.44,
+   "chars": 294104,
+   "words": 10615,
+   "kanji": 1411,
+   "sys": [
+    "ps1"
+   ],
+   "match": "final ?fantasy (ix|9)\\b|ファイナルファンタジー ?(IX|9)"
+  }
+ ]
+}
