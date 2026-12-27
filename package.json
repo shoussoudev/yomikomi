@@ -1,1 +1,1 @@
-{ "name": "yomikomi", "private": true, "type": "module", "scripts": { "test": "node tests/core.test.mjs && node tests/translate.test.mjs && node tests/dict.test.mjs", "start": "python3 -m http.server 8137" } }
+{ "name": "yomikomi", "private": true, "type": "module", "scripts": { "test": "node tests/core.test.mjs && node tests/translate.test.mjs && node tests/dict.test.mjs && node tests/games.test.mjs", "start": "python3 -m http.server 8137" } }

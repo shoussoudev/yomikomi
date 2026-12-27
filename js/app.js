@@ -2,14 +2,16 @@ import { createCore, systemFor, BTN } from './core.js';
 import { Watcher, findText, compare } from './detect.js';
 import { translate, furigana } from './translate.js';
 import * as dict from './dict.js';
+import { gameFor } from './games.js';
 import * as wk from './wanikani.js';
 import * as db from './store.js';
 
-const VERSION = '2026-12-27.1'; // keep the same as version.txt
+const VERSION = '2026-12-27.2'; // keep the same as version.txt
 const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null && k !== false)); return n; };
 const set = db.loadSettings();
 const stage = $('#stage'), panel = $('#panel'), overlay = $('#overlay'), canvas = $('#game'), ctx = canvas.getContext('2d', { alpha: false });
+let script = null, ready = new Map(), readyDirty = false; // exact text of a known game, and its prepared help by address
 let game = null, core = null, pack = null, watcher = null, past = [], words = new Map();
 const view = { open: false, i: -1, step: 0, sel: 0, error: '', live: true };
 const thor = () => set.device === 'thor';
@@ -21,9 +23,9 @@ const keep = () => db.saveSettings(set);
 function keyName(c) { return ({ Space: 'Space', Escape: 'Esc', BracketLeft: '[', BracketRight: ']', ShiftRight: 'Right Shift', ShiftLeft: 'Left Shift', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' })[c] || c.replace(/^(Key|Digit)/, ''); }
 let padSeen = false;
 const label = (a) => (padSeen ? ({ step: 'R2', full: 'L2', a: 'A', b: 'B', older: 'Right stick' })[a] : keyName(set.keys[a]));
-function spent(u, ms, model) {
+function spent(u, ms, model, n = 1) {
   const k = 'yomikomi:spent'; let s = { n: 0, usd: 0 }; try { s = JSON.parse(localStorage.getItem(k)) || s; } catch { /* none yet */ }
-  if (u) { s.n++; if (ms) s.ms = [...(s.ms || []), Math.round(ms)].slice(-20); const [i, o] = model.includes('haiku') ? [0.1, 0.5] : [2, 10]; s.usd += (u.in * i + u.out * o) / 1e6; try { localStorage.setItem(k, JSON.stringify(s)); } catch { /* private window */ } }
+  if (u) { s.n += n; if (ms) s.ms = [...(s.ms || []), Math.round(ms)].slice(-20); const [i, o] = model.includes('haiku') ? [0.1, 0.5] : [2, 10]; s.usd += (u.in * i + u.out * o) / 1e6; try { localStorage.setItem(k, JSON.stringify(s)); } catch { /* private window */ } }
   const typical = s.ms?.length ? [...s.ms].sort((a, b) => a - b)[s.ms.length >> 1] : 0;
   $('#spent').textContent = s.n ? `${typical ? `Claude takes ${(typical / 1000).toFixed(1)} s, ` : ''}${s.n} translated, about $${s.usd.toFixed(s.usd < 1 ? 3 : 2)}` : '';
 }
@@ -62,7 +64,7 @@ function loop(t) {
   readPads();
   if (!core || paused()) { last = t; owed = 0; return; }
   owed = Math.min(owed + (t - last) * core.fps / 1000, 4); last = t;
-  let ran = false; while (owed >= 1) { core.run(); owed--; ran = true; if (core.frame % 4 === 0 && core.rgba) watcher.look(core.rgba, core.width, core.height); }
+  let ran = false; while (owed >= 1) { core.run(); owed--; ran = true; if (core.frame % 4 === 0 && core.rgba) follow(), watcher.look(core.rgba, core.width, core.height); }
   if (ran && core.rgba && !(view.open && !view.live)) draw(core.rgba, core.width, core.height);
 }
 async function start(name, bytes, demo) {
@@ -73,9 +75,10 @@ async function start(name, bytes, demo) {
     game = { id, name: demo ? 'Yomikomi demo' : name.replace(/\.[^.]+$/, ''), system, notes: old?.notes ?? startNotes(name), bytes: demo ? null : bytes, used: Date.now(), demo: !!demo };
     if (!demo) await db.put('games', game);
     pack = demo ? { help: await (await fetch('demo/help.json')).json(), page: () => core.ram()[0x10] } : null;
+    script = demo ? null : gameFor(bytes); ready = new Map((script && await db.get('saves', id + ':script')) || []); seen = null;
     c.setSave(await db.get('saves', id + ':sram')); c.onAudio = pushAudio;
     core = c; past = await db.historyOf(id); view.open = false; view.i = past.length - 1;
-    watcher = new Watcher((t, grew) => { remember(t, grew); prepare(past[past.length - 1]); }); for (const j of jobs.values()) j.ctl.abort(); sinceAsk = Infinity; lastSave = ''; releaseAll(); closeOverlay(); render(); toast(game.name);
+    watcher = new Watcher((t, grew) => { const n = script?.now(core.ram()); if (n != null) return picture(n, t); remember(t, grew); prepare(past[past.length - 1]); }); for (const j of jobs.values()) j.ctl.abort(); sinceAsk = Infinity; lastSave = ''; releaseAll(); closeOverlay(); render(); toast(game.name);
   } catch (e) { console.error(e); toast(e.message || 'This game could not be started.'); }
 }
 const startNotes = (name) => (/ranma|らんま/i.test(name) ? 'Based on the manga Ranma ½. People: 乱馬 Ranma (rough, boyish speech), あかね Akane, 玄馬 Genma (Ranma\'s father, turns into a panda), 良牙 Ryoga, シャンプー Shampoo (speaks broken Japanese), ムース Mousse, コロン Cologne, 朱猫団 the Red Cat Gang. 闘気 is the energy used for special moves.' : '');
@@ -87,17 +90,31 @@ async function keepSave() {
 setInterval(keepSave, 5000); addEventListener('visibilitychange', () => { if (document.hidden) { keepSave(); releaseAll(); } });
 
 /* ---------- dialogue history ---------- */
+// Known game: a new speech is noted as soon as the game starts writing it, with its exact text.
+let seen = null;
+function follow() {
+  if (!script) return; const n = script.now(core.ram()); if (n === seen) return; seen = n; if (n === null) return;
+  const v = script.list[n], w = core.width, h = core.height, last = past[past.length - 1];
+  if (last?.at === v.at && Date.now() - last.t < 3000) return;
+  const e = { id: `${game.id}:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`, game: game.id, t: Date.now(), w, h, top: Math.round(h * 0.62), bottom: h, sig: null, at: v.at, shot: crop(core.rgba, w, h, 0, h, 1), help: ready.get(v.at) || null };
+  push(e); prepare(e);
+}
+function picture(n, t) { // the box has finished writing: keep that picture
+  const e = past[past.length - 1]; if (!e || e.at !== script.list[n].at) return; Object.assign(e, { top: t.top, bottom: t.bottom, sig: t.sig, shot: crop(core.rgba, t.w, t.h, 0, t.h, 1) }); db.put('history', e); if (view.open && view.live) render();
+}
+function push(e) { past.push(e); db.put('history', e); sinceAsk++; while (past.length > 400) db.del('history', past.shift().id); if (thor()) { if (!view.open) view.i = past.length - 1; render(); } }
+function keepReady(at, h) { ready.set(at, h); readyDirty = true; }
+setInterval(() => { if (readyDirty && game) { readyDirty = false; db.put('saves', [...ready], game.id + ':script'); } }, 4000);
 function remember(t, grew) {
   const newest = past[past.length - 1];
   if (grew && newest && (pack || !newest.help) && !(view.open && view.i === past.length - 1)) { past.pop(); db.del('history', newest.id); jobs.get(newest.id)?.ctl.abort(); }
   const known = t.sig && past.findLast((e) => e.sig && compare(e, t) === 'same');
   const e = { id: `${game.id}:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`, game: game.id, t: Date.now(), w: t.w, h: t.h, top: t.top, bottom: t.bottom, sig: t.sig, shot: crop(core.rgba, t.w, t.h, 0, t.h, 1), help: known?.help || pack?.help[pack.page()] || null };
-  past.push(e); db.put('history', e); sinceAsk++;
-  while (past.length > 400) db.del('history', past.shift().id);
-  if (thor()) { if (!view.open) view.i = past.length - 1; render(); }
+  push(e);
 }
 function captureNow() {
   if (!core?.rgba) return -1;
+  if (script?.now(core.ram()) != null) { seen = undefined; const at = script.list[script.now(core.ram())].at; if (past[past.length - 1]?.at !== at) follow(); else { seen = script.now(core.ram()); const t = findText(core.rgba, core.width, core.height); if (t) picture(seen, t); } return past.length - 1; }
   const t = findText(core.rgba, core.width, core.height), n = past[past.length - 1];
   if (t && n?.sig && compare(n, t) === 'same') return past.length - 1;
   if (t) { sinceAsk = 0; remember(t, watcher.last && compare(watcher.last, t) === 'more'); watcher.last = t; return past.length - 1; }
@@ -132,13 +149,14 @@ function browse(d) {
 const jobs = new Map(); let quietUntil = 0, sinceAsk = Infinity;
 async function requestHelp(e, ahead, model = set.model) {
   if (usable(e.help) || jobs.has(e.id)) return;
+  const from = e.at && script ? script.find(e.at) : undefined, exact = from === undefined ? null : script.list[from];
   const job = { part: null, ctl: new AbortController(), error: '' }, g = game, t0 = performance.now(); jobs.set(e.id, job);
   const shown = () => view.open && current() === e;
   try {
     const at = past.indexOf(e), before = past.slice(Math.max(0, at - 3), at).filter((b) => b.help && e.t - b.t < 3e5).map((b) => ({ text: b.help.lines.map((l) => (l.speaker ? l.speaker + ': ' : '') + l.text).join(' ') }));
     const im = new Image(); im.src = e.shot; await im.decode();
     const c = document.createElement('canvas'); c.width = e.w * 3; c.height = e.h * 3; const x = c.getContext('2d'); x.imageSmoothingEnabled = false; x.drawImage(im, 0, 0, c.width, c.height);
-    const ask = { model, langs: langs(), image: c.toDataURL('image/png'), game: g.name, notes: g.notes, before }, loaded = dict.load();
+    const ask = { model, langs: langs(), image: c.toDataURL('image/png'), game: script?.title || g.name, notes: [g.notes, script?.about].filter(Boolean).join(' '), before: exact ? [] : before, script: exact && { ...exact, near: around(from) } }, loaded = dict.load();
     let h = await translate(ask, set.apiKey, (lines) => { job.part = lines; if (shown()) render(); }, job.ctl.signal);
     spent(h.usage, performance.now() - t0, model); await loaded;
     const odd = h.lines.flatMap((l) => l.words).filter(dict.problem);
@@ -147,24 +165,29 @@ async function requestHelp(e, ahead, model = set.model) {
       const why = 'A dictionary check found problems:\n' + odd.map((w) => `- "${w.t}" as ${w.k} (${w.r}): ${dict.problem(w) === 'unknown' ? 'this word does not exist' : 'the reading does not match the kana on screen or the dictionary'}.${dict.hints(w.t) ? ' Real words that fit the start of the kana: ' + dict.hints(w.t) : ''}`).join('\n') + '\nLook at the screenshot again, fix the word borders, spellings and meanings, correct the translation to match, and give the complete answer again.';
       try { const again = await translate({ ...ask, retry: { raw: h.raw, why } }, set.apiKey, null, job.ctl.signal); spent(again.usage, 0, model); if (again.lines.flatMap((l) => l.words).filter(dict.problem).length <= odd.length) h = again; } catch (err) { if (job.ctl.signal.aborted) throw err; }
     }
-    delete h.raw; e.help = h; if (job.ctl.signal.aborted) return; await db.put('history', e);
-    for (const o of past.slice(-30)) if (o !== e && !usable(o.help) && o.sig && e.sig && compare(o, e) === 'same') { o.help = h; db.put('history', o); }
+    delete h.raw; if (exact) { named(h, exact); keepReady(e.at, h); } e.help = h; if (job.ctl.signal.aborted) return; await db.put('history', e);
+    for (const o of past.slice(-30)) if (o !== e && !usable(o.help) && (e.at ? o.at === e.at : o.sig && e.sig && compare(o, e) === 'same')) { o.help = h; db.put('history', o); }
   } catch (err) {
     if (job.ctl.signal.aborted) return;
     if (ahead) quietUntil = Date.now() + (err.status === 401 ? 36e5 : 6e4); // do not keep failing in the background
     if (shown()) view.error = err.message; return err.message;
   } finally { jobs.delete(e.id); if (shown()) render(); }
 }
+const around = (i) => [i - 2, i - 1, i + 1].filter((k) => script.list[k] && (k < i ? script.list[k].chain && (k === i - 1 || script.list[k + 1].chain) : script.list[i].chain)).map((k) => script.list[k]);
+// The name belongs to the box, not to each sentence, and a speech may continue under the name of the one before.
+function named(h, v) { let who = v.speaker, i = script.find(v.at); while (!who && i > 0 && script.list[i - 1].chain && script.list[i].quoted === false) who = script.list[--i].speaker; for (const l of h.lines) l.speaker = who; }
+
 // The player thinks it is wrong: read the screen again with the stronger model.
 function readAgain() { const e = current(); if (!e || jobs.has(e.id)) return; if (!set.apiKey) { view.error = 'key'; return render(); } const old = e.help; e.help = null; view.error = ''; requestHelp(e, false, 'claude-sonnet-5-6').then((bad) => { if (bad) { e.help = old; view.error = ''; toast(bad); render(); } }); render(); }
 function fetchHelp() {
-  const e = current(); if (!e || usable(e.help)) return; sinceAsk = 0;
+  const e = current(); if (e?.at && !usable(e.help) && usable(ready.get(e.at))) e.help = ready.get(e.at);
+  if (!e || usable(e.help)) return; sinceAsk = 0;
   if (!set.apiKey) { view.error = 'key'; render(); return; }
   view.error = ''; requestHelp(e, false); render();
 }
 // Get help ready before it is asked for: always, or only while the player keeps using it.
 function prepare(e) {
-  if (!set.apiKey || !e.sig || usable(e.help) || Date.now() < quietUntil || jobs.size >= 3) return;
+  if (!set.apiKey || !(e.sig || e.at) || usable(e.help) || Date.now() < quietUntil || jobs.size >= 3) return;
   if (set.ahead === 'always' || (set.ahead === 'auto' && sinceAsk <= 10)) requestHelp(e, true);
 }
 const learnable = () => (current()?.help?.lines || []).flatMap((l) => l.words.filter((w) => w.c).map((w) => ({ w, l })));
@@ -250,13 +273,49 @@ async function menu() {
   const when = (s) => (s ? new Date(s.t).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : 'Empty');
   showPage([el('h1', { textContent: game.name }), row('Continue', closeOverlay, '', 'main'),
     ...[1, 2, 3].map((n) => el('div', { className: 'two' }, row(`Save ${n}`, async () => { await db.put('saves', { t: Date.now(), data: core.saveState() }, `${game.id}:state${n}`); closeOverlay(); toast(`Saved in ${n}`); }, when(st[n - 1])), row(`Load ${n}`, () => { if (!st[n - 1]) return toast('Nothing saved here yet'); core.loadState(st[n - 1].data); watcher.reset(); closeOverlay(); toast(`Loaded ${n}`); }))),
-    row('Review dialogue', () => reviewPage(), 'Read past scenes with their translation'), row('Saved words', wordsPage), row('Notes for the translator', notesPage, 'Names and ways of speaking in this game'), row('Settings', settingsPage), row('Restart game', () => { core.reset(); watcher.reset(); closeOverlay(); }), row('Home', home, 'Back to the start screen to open another game')], closeOverlay);
+    row('Review dialogue', () => reviewPage(), 'Read past scenes with their translation'), script ? row('Prepare the whole game', () => preparePage(), 'Exact text, help without waiting, also offline') : null, row('Saved words', wordsPage), row('Notes for the translator', notesPage, 'Names and ways of speaking in this game'), row('Settings', settingsPage), row('Restart game', () => { core.reset(); watcher.reset(); closeOverlay(); }), row('Home', home, 'Back to the start screen to open another game')].filter(Boolean), closeOverlay);
 }
 function notesPage() {
   const t = el('textarea', { rows: 6, value: game.notes, placeholder: 'Example: シャンプー is a girl who speaks broken Japanese.' });
   t.oninput = () => { game.notes = t.value; if (!game.demo) db.put('games', game); };
   showPage([el('h1', { textContent: 'Notes for the translator' }), t, el('p', { className: 'tr', textContent: 'Sent with each translation to help with names and speech.' }), row('Back', menu)], menu); t.focus();
 }
+/* ---------- prepare a whole known game in advance ---------- */
+let batch = null; // { stop, done, note }
+const missing = () => script.list.map((v, i) => i).filter((i) => !usable(ready.get(script.list[i].at)));
+async function prepareAll(tell) {
+  const me = batch = { stop: false, note: '' }, g = game, todo = missing(), groups = []; await dict.load();
+  for (let i = 0; i < todo.length;) { const s = []; let n = 0; while (i < todo.length && s.length < 10 && n < 260) { s.push(todo[i]); n += script.list[todo[i]].text.length; i++; } groups.push(s); }
+  const L = langs(); let fails = 0;
+  const work = async () => { for (let s; !me.stop && game === g && (s = groups.shift());) {
+    try {
+      const r = await translate({ model: set.model, langs: L, game: script.title, notes: [g.notes, script?.about].filter(Boolean).join(' '), before: [], script: { batch: s.map((i) => script.list[i]) } }, set.apiKey); spent(r.usage, 0, set.model, s.length); fails = 0;
+      if (game !== g) return;
+      for (const x of r.speeches) { const v = script.list[s[x.n - 1]]; if (!v || !faithful(x.lines, v)) continue; const h = { lines: x.lines, langs: L }; named(h, v); if (!h.lines.flatMap((l) => l.words).some(dict.problem)) keepReady(v.at, h); else { h.doubt = true; keepReady(v.at, h); } }
+      me.note = ''; tell();
+    } catch (e) {
+      if (e.status === 401 || e.status === 400 || e.status === 403) { me.stop = true; me.note = e.message; } else if (++fails > 6) { me.stop = true; me.note = e.message + ' What is ready is saved. You can continue later.'; } else { groups.unshift(s); me.note = 'Waiting a moment…'; tell(); await new Promise((k) => setTimeout(k, e.status === 429 ? 15000 : 4000)); }
+    }
+  } };
+  await Promise.all([work(), work(), work()]); if (batch === me) batch = null; me.stop = true; tell(me.note);
+}
+// the answer must contain the game's text, nothing else
+const bare = (t) => t.replace(/[\s　「」。、]/g, ''), faithful = (lines, v) => bare(lines.map((l) => l.words.map((w) => w.t).join('')).join('')) === bare(v.text);
+function preparePage(note = '') {
+  if (!script) return menu(); const all = script.list.length, left = missing().length, done = all - left, L = langs().length, usd = left * (set.model.includes('haiku') ? 0.00016 : 0.0032) * (L > 1 ? 1.4 : 1);
+  const met = new Map(); for (const h of ready.values()) if (usable(h)) for (const l of h.lines) for (const w of l.words) if (w.c && !dict.problem(w)) { const m = met.get(w.d) || { w, l, n: 0 }; m.n++; met.set(w.d, m); }
+  const know = [...met.values()], known = know.filter((m) => wk.status(m.w) === 'known').length, learn = know.filter((m) => !wk.on() || wk.status(m.w) === 'new').sort((a, b) => b.n - a.n).slice(0, 50);
+  const bar = el('div', { className: 'gauge' }, el('i')); bar.firstChild.style.width = done / all * 100 + '%';
+  const count = el('p', { className: 'tr', textContent: `${done} of ${all} speeches ready.` }), msg = el('p', { className: note ? 'err' : 'tr', textContent: note });
+  const tell = (end) => { if (!count.isConnected) return; if (end !== undefined) return preparePage(end); const d = all - missing().length; count.textContent = `${d} of ${all} speeches ready.`; bar.firstChild.style.width = d / all * 100 + '%'; msg.textContent = batch?.note || ''; };
+  if (batch) batch.tell = tell;
+  const go = batch ? row('Pause', () => { batch.stop = true; go.firstChild.data = 'Finishing the current lines…'; }, 'What is ready stays ready', 'main') : left ? row(done ? 'Continue' : 'Start', () => { if (!set.apiKey) return settingsPage(); prepareAll((e) => batch?.tell ? batch.tell(e) : preparePage.last?.(e)); preparePage(); }, `About $${Math.max(0.01, usd).toFixed(2)}. You can play meanwhile.`, 'main') : null;
+  preparePage.last = tell;
+  showPage([el('h1', { textContent: script.title }), count, bar, msg, go, row('Back', menu),
+    know.length ? el('p', { className: 'tr', textContent: wk.on() ? `You know ${Math.round(known / know.length * 100)}% of the ${know.length} different words found so far.` : `${know.length} different words found so far.` }) : null,
+    learn.length ? el('p', { className: 'who', textContent: wk.on() ? 'Most useful new words' : 'Most frequent words' }) : null, ...learn.map((m) => el('div', { className: 'freq' }, wordRuby(m.w, 'b'), el('span', { textContent: langs().map((g) => m.w[g]).filter(Boolean).join(' / ') }), el('small', { textContent: m.n + '×' })))].filter(Boolean), menu);
+}
+
 /* ---------- review: read a whole scene again after playing it ---------- */
 const reveal = new Set(); let showAll = false;
 function scenes() { const out = []; for (const e of past) { const s = out.at(-1); if (s && e.t - s.at(-1).t < 12e4) s.push(e); else out.push([e]); } return out; }
@@ -264,7 +323,8 @@ function price(n) { let s = {}; try { s = JSON.parse(localStorage.getItem('yomik
 // One text box as plain script. Before it is translated there is no text yet, so its picture stands in.
 function reviewItem(e, prev) {
   const n = el('div', { className: 'beat' });
-  if (!usable(e.help)) { n.classList.add('raw'); n.append(bandImg(e)); return n; }
+  if (!usable(e.help) && usable(ready.get(e.at))) e.help = ready.get(e.at);
+  if (!usable(e.help)) { n.classList.add('raw'); const v = e.at && script?.list[script.find(e.at)]; if (v) n.append(v.speaker ? el('p', { className: 'who', lang: 'ja', textContent: v.speaker }) : '', el('p', { className: 'jp', lang: 'ja', textContent: v.text })); else n.append(bandImg(e)); return n; }
   let who = usable(prev?.help) ? prev.help.lines.at(-1)?.speaker || '' : '';
   e.help.lines.forEach((l, i) => {
     const id = e.id + i, open = reveal.has(id), p = el('p', { className: 'jp', lang: 'ja' }); for (const w of l.words) said(p, w, true); if (!l.words.length) p.append(l.text);
@@ -281,7 +341,7 @@ function reviewItem(e, prev) {
   return n;
 }
 function reviewPage(at) {
-  if (!core) return; const all = scenes(), k = Math.max(0, Math.min(all.length - 1, at ?? all.length - 1)), scene = (all[k] || []).filter((e, i, a) => !i || !e.sig || !a[i - 1].sig || compare(a[i - 1], e) !== 'same'), prev = (e) => scene[scene.indexOf(e) - 1], todo = scene.filter((e) => !usable(e.help));
+  if (!core) return; const all = scenes(), k = Math.max(0, Math.min(all.length - 1, at ?? all.length - 1)), scene = (all[k] || []).filter((e, i, a) => !i || (e.at && e.at !== a[i - 1].at) || !e.sig || !a[i - 1].sig || compare(a[i - 1], e) !== 'same'), prev = (e) => scene[scene.indexOf(e) - 1], todo = scene.filter((e) => !usable(e.help));
   const nodes = new Map(scene.map((e) => [e.id, reviewItem(e, prev(e))]));
   const when = scene[0] && new Date(scene[0].t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
   const go = row(`Translate this scene (${todo.length})`, async () => {
