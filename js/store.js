@@ -24,7 +24,7 @@ export const historyOf = (game) => req('history', 'readonly', (o) => o.index('ga
 const KEY = 'yomikomi:settings';
 export const defaults = {
   device: 'rp2s', lang: 'en', ahead: 'auto', panel: 'bottom', side: 'right', hints: true, big: false, thorPause: false, volume: 0.6,
-  apiKey: '', model: 'claude-haiku-5-5',
+  apiKey: '', wkToken: '', rubyKnown: false, model: 'claude-haiku-5-5',
   keys: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', a: 'KeyX', b: 'KeyZ', x: 'KeyS', y: 'KeyA', l: 'KeyQ', r: 'KeyW', start: 'Enter', select: 'ShiftRight', step: 'Space', full: 'KeyF', older: 'BracketLeft', newer: 'BracketRight', menu: 'Escape', review: 'KeyV' },
   pad: { step: 7, full: 6 },
 };
@@ -41,7 +41,7 @@ const b64 = (u) => { let s = ''; for (let i = 0; i < u.length; i += 32768) s += 
 const pack = (_, v) => (v instanceof Uint8Array ? b64(v) : v);
 const unpack = (_, v) => (v && typeof v.$b === 'string' ? Uint8Array.from(atob(v.$b), (c) => c.charCodeAt(0)) : v);
 export async function exportAll(settings) {
-  const { apiKey, device, ...rest } = settings;
+  const { apiKey, wkToken, device, ...rest } = settings;
   const data = { app: 'yomikomi', version: 1, made: Date.now(), settings: rest, saves: await entries('saves'), words: await all('words'), history: await all('history'), games: (await all('games')).map(({ bytes, ...g }) => g) };
   return new Response(new Blob([JSON.stringify(data, pack)]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
 }
@@ -49,7 +49,7 @@ export async function readBackup(file) {
   try {
     const d = JSON.parse(await new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).text(), unpack);
     if (d.app !== 'yomikomi' || d.version !== 1 || ![d.saves, d.words, d.history, d.games].every(Array.isArray)) throw 0;
-    delete d.settings?.apiKey; return d;
+    delete d.settings?.apiKey; delete d.settings?.wkToken; return d;
   } catch { throw new Error('This is not a Yomikomi backup.'); }
 }
 export async function restore(d) {

@@ -2,6 +2,7 @@ import { createCore, systemFor, BTN } from './core.js';
 import { Watcher, findText, compare } from './detect.js';
 import { translate, furigana } from './translate.js';
 import * as dict from './dict.js';
+import * as wk from './wanikani.js';
 import * as db from './store.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -177,15 +178,17 @@ async function toggleWord(e, l, w) {
 async function saveWord(i = view.sel) { const it = learnable()[i]; if (!it || view.step < 2) return; await toggleWord(current(), it.l, it.w); render(); }
 const kbd = (a, text, f) => el('button', { onclick: f }, el('kbd', { textContent: label(a) }), ' ' + text);
 function ruby(p, w, show) { for (const [t, r] of show ? furigana(w.k, w.r) : [[w.t, '']]) p.append(r ? el('ruby', {}, t, el('rt', { textContent: r })) : t); }
+// A word inside a sentence: coloured by WaniKani, and without furigana once it is known.
+function said(p, w, show) { const st = show ? wk.status(w) : ''; if (!st) return ruby(p, w, show); const s = el('span', { className: 'w ' + st }); if (st === 'known' && !set.rubyKnown) s.append(w.k); else ruby(s, w, true); p.append(s); }
 function wordRuby(w, tag = 'span') { const n = el(tag, { lang: 'ja' }); ruby(n, { t: w.d, k: w.d, r: w.dr || dict.readingOf(w) }, true); return n; }
 function sentences(lines) {
   const out = []; let n = 0, who = '';
   for (const l of lines) {
     const s = el('div', { className: 'sent' }), p = el('p', { className: 'jp', lang: 'ja' });
     if (l.speaker && l.speaker !== who) s.append(el('p', { className: 'who', lang: 'ja', textContent: l.speaker })); who = l.speaker;
-    for (const w of l.words) ruby(p, w, view.step > 0); if (!l.words.length) p.append(l.text); s.append(p);
+    for (const w of l.words) said(p, w, view.step > 0); if (!l.words.length) p.append(l.text); s.append(p);
     if (view.step >= 3) { langs().forEach((g, i) => l[g] && s.append(el('p', { className: 'tr' + (i ? ' second' : ''), lang: g, textContent: l[g] }))); const note = set.lang === 'fr' && l.note_fr ? l.note_fr : l.note; if (note) s.append(el('p', { className: 'note', textContent: note })); }
-    if (view.step >= 2) { const c = el('div', { className: 'chips' }); for (const w of l.words) if (w.c) { const i = n++; c.append(el('button', { className: 'chip' + (i === view.sel ? ' sel' : '') + (words.has(wordId(w)) ? ' saved' : ''), onclick: () => { if (view.sel === i) saveWord(i); else { view.sel = i; render(); } } }, wordRuby(w), ' ' + langs().map((g) => w[g]).join(' / '), dict.problem(w) ? el('span', { className: 'doubt', textContent: ' ?', title: 'Not found in the dictionary' }) : null)); } s.append(c); }
+    if (view.step >= 2) { const c = el('div', { className: 'chips' }); for (const w of l.words) if (w.c) { const i = n++; c.append(el('button', { className: 'chip ' + wk.status(w) + (i === view.sel ? ' sel' : '') + (words.has(wordId(w)) ? ' saved' : ''), onclick: () => { if (view.sel === i) saveWord(i); else { view.sel = i; render(); } } }, wordRuby(w), ' ' + langs().map((g) => w[g]).join(' / '), dict.problem(w) ? el('span', { className: 'doubt', textContent: ' ?', title: 'Not found in the dictionary' }) : null)); } s.append(c); }
     out.push(s);
   } return out;
 }
@@ -263,7 +266,7 @@ function reviewItem(e, prev) {
   if (!usable(e.help)) { n.classList.add('raw'); n.append(bandImg(e)); return n; }
   let who = usable(prev?.help) ? prev.help.lines.at(-1)?.speaker || '' : '';
   e.help.lines.forEach((l, i) => {
-    const id = e.id + i, open = reveal.has(id), p = el('p', { className: 'jp', lang: 'ja' }); for (const w of l.words) ruby(p, w, true); if (!l.words.length) p.append(l.text);
+    const id = e.id + i, open = reveal.has(id), p = el('p', { className: 'jp', lang: 'ja' }); for (const w of l.words) said(p, w, true); if (!l.words.length) p.append(l.text);
     if (l.speaker && l.speaker !== who) n.append(el('p', { className: 'who', lang: 'ja', textContent: l.speaker })); who = l.speaker;
     const again = (at) => { const m = reviewItem(e, prev); n.replaceWith(m); m.querySelectorAll(at)[at === '.say' ? i : 0]?.focus({ preventScroll: true }); return m; };
     const b = el('button', { className: 'say' + (open ? ' open' : ''), onclick: () => { if (open) reveal.delete(id); else reveal.add(id); again('.say'); } }, p); b.setAttribute('aria-expanded', open);
@@ -271,7 +274,7 @@ function reviewItem(e, prev) {
     n.append(b);
     if (open) {
       const note = set.lang === 'fr' && l.note_fr ? l.note_fr : l.note; if (note) n.append(el('p', { className: 'note', textContent: note }));
-      const c = el('div', { className: 'chips' }); for (const w of l.words) if (w.c) c.append(el('button', { className: 'chip' + (words.has(wordId(w)) ? ' saved' : ''), onclick: async () => { await toggleWord(e, l, w); again('.say'); } }, wordRuby(w), ' ' + langs().map((g) => w[g]).join(' / '), dict.problem(w) ? el('span', { className: 'doubt', textContent: ' ?' }) : null)); n.append(c);
+      const c = el('div', { className: 'chips' }); for (const w of l.words) if (w.c) c.append(el('button', { className: 'chip ' + wk.status(w) + (words.has(wordId(w)) ? ' saved' : ''), onclick: async () => { await toggleWord(e, l, w); again('.say'); } }, wordRuby(w), ' ' + langs().map((g) => w[g]).join(' / '), dict.problem(w) ? el('span', { className: 'doubt', textContent: ' ?' }) : null)); n.append(c);
     }
   });
   return n;
@@ -286,7 +289,9 @@ function reviewPage(at) {
     await Promise.all([work(), work(), work()]); if (bad) toast(bad); if (go.isConnected) reviewPage(k);
   }, `${todo.length === 1 ? '1 text box' : todo.length + ' text boxes'}${price(todo.length)}`, 'main');
   const small = (t, f, off) => el('button', { className: 'small', textContent: t, onclick: f, disabled: !!off });
-  const head = el('div', { className: 'head' }, el('span', {}, scene.length ? when : 'Review'),
+  const met = new Map(); for (const e of scene) if (usable(e.help)) for (const l of e.help.lines) for (const w of l.words) if (w.c) met.set(w.d, wk.status(w));
+  const score = wk.on() && met.size ? `You know ${Math.round([...met.values()].filter((x) => x === 'known').length / met.size * 100)}% of ${met.size} words` : '';
+  const head = el('div', { className: 'head' }, el('span', { title: scene.length ? when : '' }, score || (scene.length ? when : 'Review')),
     all.length > 1 ? el('span', { className: 'pages' }, small('◀', () => reviewPage(k - 1), k === 0), `${k + 1} / ${all.length}`, small('▶', () => reviewPage(k + 1), k === all.length - 1)) : null,
     scene.some((e) => usable(e.help)) ? small(showAll ? 'Hide translations' : 'Show translations', () => { const y = overlay.scrollTop; showAll = !showAll; reviewPage(k); overlay.scrollTop = y; }) : null, small('Close', closeOverlay));
   showPage([head, scene.length ? null : el('p', { className: 'tr', textContent: 'Play for a while. The dialogue you see is recorded and waits for you here.' }), todo.length ? go : null, el('div', { className: 'script' }, ...nodes.values())].filter(Boolean), closeOverlay);
@@ -294,6 +299,15 @@ function reviewPage(at) {
 }
 const choice = (name, key, opts, sub) => { const s = el('select', { ariaLabel: name }); for (const [v, t] of opts) s.append(el('option', { value: v, textContent: t })); s.value = String(set[key]); s.onchange = () => { set[key] = typeof db.defaults[key] === 'boolean' ? s.value === 'true' : s.value; keep(); render(); }; return el('div', { className: 'set' }, el('span', {}, name, sub ? el('small', { textContent: sub }) : null), s); };
 const YN = [['true', 'On'], ['false', 'Off']];
+const ago = (t) => { const m = Math.round((Date.now() - t) / 6e4); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(t).toLocaleDateString(); };
+function wanikaniPage() {
+  const i = wk.info(), t = el('input', { type: 'password', autocomplete: 'off', value: set.wkToken, placeholder: 'Paste your token', ariaLabel: 'WaniKani API token' }), msg = el('p', { className: 'tr' });
+  const go = row(i ? 'Sync now' : 'Connect', async () => { set.wkToken = t.value.trim(); keep(); if (!set.wkToken) { msg.textContent = 'Paste your token first.'; return; } if (go.dataset.on) return; go.dataset.on = '1'; msg.className = 'tr'; try { await wk.sync(set.wkToken, (m) => { msg.textContent = m; }); if (go.isConnected) wanikaniPage(); toast('WaniKani is up to date'); } catch (e) { delete go.dataset.on; msg.className = 'err'; msg.textContent = e.message; } }, i ? `Last synced ${ago(i.at)}` : '', 'main');
+  showPage([el('h1', { textContent: 'WaniKani' }), i ? el('p', { className: 'tr', textContent: `${i.user}, level ${i.level}. ${i.known} words known, ${i.learning} being learned.` }) : el('p', { className: 'tr', textContent: 'Create a token on wanikani.com under Settings, API Tokens. Leave every permission unticked: Yomikomi only reads.' }),
+    i ? null : el('div', { className: 'set col' }, 'API token', el('small', { textContent: 'Kept in this browser and sent only to WaniKani.' }), t), msg, go,
+    el('p', { className: 'jp', lang: 'ja' }, el('span', { className: 'w known', textContent: '知る' }), ' ', el('span', { className: 'w learning', textContent: '習う' }), ' ', el('span', { className: 'w new', textContent: '新しい' })), el('p', { className: 'tr', textContent: 'Plain: known (Guru and above). Gold: learning (Apprentice). Burgundy: not learned yet.' }),
+    choice('Furigana on known words', 'rubyKnown', YN), i ? row('Disconnect', () => { wk.forget(); set.wkToken = ''; keep(); wanikaniPage(); }) : null, row('Back', settingsPage)].filter(Boolean), settingsPage);
+}
 function settingsPage() {
   const key = el('input', { type: 'password', autocomplete: 'off', value: set.apiKey, placeholder: 'sk-ant-…', ariaLabel: 'Claude API key' }); key.oninput = () => { set.apiKey = key.value.trim(); keep(); };
   const vol = el('input', { type: 'range', min: 0, max: 1, step: 0.05, value: set.volume, ariaLabel: 'Volume' }); vol.oninput = () => { set.volume = +vol.value; if (gain) gain.gain.value = set.volume; keep(); };
@@ -303,7 +317,7 @@ function settingsPage() {
     choice('Prepare help while I play', 'ahead', [['auto', 'When I use it often'], ['always', 'Always'], ['off', 'Never']], 'Faster, but also pays for text you skip'),
     choice('Model', 'model', [['claude-haiku-5-5', 'Haiku 5.5 (fast)'], ['claude-sonnet-5-6', 'Sonnet 5.6 (stronger)']], 'Sonnet costs much more per screen'),
     choice('Panel position', 'panel', [['bottom', 'Bottom'], ['top', 'Top'], ['auto', 'Away from the text']], 'Retroid screen'), choice('Panel side', 'side', [['right', 'Right'], ['left', 'Left']], 'Phone sideways'),
-    choice('Pause while reading on two screens', 'thorPause', YN), choice('Button hints', 'hints', YN), choice('Large text', 'big', YN), el('div', { className: 'set' }, 'Volume', vol), row('Change keys', () => keysDialog()), row('Backup', backupPage, 'Save or restore your progress and words')], goBack);
+    choice('Pause while reading on two screens', 'thorPause', YN), choice('Button hints', 'hints', YN), choice('Large text', 'big', YN), el('div', { className: 'set' }, 'Volume', vol), row('WaniKani', wanikaniPage, wk.on() ? `Synced ${ago(wk.info().at)}` : 'Colour the words you know'), row('Change keys', () => keysDialog()), row('Backup', backupPage, 'Save or restore your progress and words')], goBack);
 }
 function wordsPage() {
   const list = [...words.values()].sort((a, b) => b.t - a.t), g = langs();
@@ -314,7 +328,7 @@ const many = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`, amounts = (w, g, h) => 
 async function backupPage() {
   await keepSave(); const c = await db.count();
   showPage([el('h1', { textContent: 'Backup' }), row('Export a backup', exportBackup, amounts(c.words, c.games, c.history), 'main'), row('Restore a backup', () => $('#restore').click(), 'Choose a .yomikomi file'), row('Back', goBack),
-    el('p', { className: 'tr', textContent: 'Includes saves, save states, words, dialogue with translations, notes and settings. Your games and API key are left out: open the same game file again after restoring and your saves will be there.' })], goBack);
+    el('p', { className: 'tr', textContent: 'Includes saves, save states, words, dialogue with translations, notes and settings. Your games, API key and WaniKani token are left out: open the same game file again after restoring and your saves will be there.' })], goBack);
 }
 async function exportBackup() {
   try {
@@ -329,7 +343,7 @@ $('#restore').onchange = async (ev) => {
     row('Cancel', backupPage), row('Restore', async () => {
       core = game = null; view.open = false; past = []; for (const j of jobs.values()) j.ctl.abort(); // the running game must not overwrite the restored save
       try { await db.restore(b); } catch (e) { console.error(e); toast('The backup could not be restored.'); return home(); }
-      const { apiKey, device } = set; Object.assign(set, b.settings, { apiKey, device }); keep(); words = new Map((await db.all('words')).map((w) => [w.id, w])); ctx.clearRect(0, 0, canvas.width, canvas.height); render(); await home(); toast('Backup restored');
+      const { apiKey, wkToken, device } = set; Object.assign(set, b.settings, { apiKey, wkToken, device }); keep(); words = new Map((await db.all('words')).map((w) => [w.id, w])); ctx.clearRect(0, 0, canvas.width, canvas.height); render(); await home(); toast('Backup restored');
     })], backupPage);
 };
 const KEYS = [['step', 'Read, step by step (R2)'], ['full', 'Show everything (L2)'], ['older', 'Earlier dialogue'], ['newer', 'Later dialogue'], ['review', 'Review the scene (L3)'], ['menu', 'Menu'], ['a', 'A'], ['b', 'B'], ['x', 'X'], ['y', 'Y'], ['l', 'L'], ['r', 'R'], ['start', 'Start'], ['select', 'Select'], ['up', 'Up'], ['down', 'Down'], ['left', 'Left'], ['right', 'Right']];
@@ -396,5 +410,5 @@ async function openFile(f) { await sound(); try { const r = await db.readRom(f);
 addEventListener('dragover', (e) => e.preventDefault()); addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) openFile(f); });
 
 for (const w of await db.all('words')) words.set(w.id, w);
-navigator.storage?.persist?.(); dict.load().then(render); spent(); render(); fit(); requestAnimationFrame(loop); home();
+navigator.storage?.persist?.(); dict.load().then(render); wk.restore(); if (set.wkToken && wk.on() && Date.now() - wk.info().at > 36e5) wk.sync(set.wkToken).then(render, () => {}); spent(); render(); fit(); requestAnimationFrame(loop); home();
 globalThis.yomi = { get core() { return core; }, get past() { return past; }, view, set };

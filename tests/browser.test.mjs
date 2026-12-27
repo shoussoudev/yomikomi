@@ -9,6 +9,13 @@ const line = JSON.parse(fs.readFileSync('demo/help.json'))[1].lines[0];
 const init = (first) => {
   window.sent = []; const real = window.fetch;
   window.fetch = async (u, o) => {
+    if (String(u).startsWith('https://api.wanikani.com')) {
+      (window.wkCalls ||= []).push(u); if (o.headers.Authorization !== 'Bearer wk-ok') return new Response('{}', { status: 401 });
+      const v = [[1, 'vocabulary', '村', 'むら', 8], [2, 'vocabulary', '北', 'きた', 2], [3, 'kana_vocabulary', 'ある', '', 5], [4, 'vocabulary', '〜人', 'じん', 9]], J = (d) => new Response(JSON.stringify(d));
+      if (u.endsWith('/user')) return J({ data: { username: 'tester', level: 7 } });
+      if (u.includes('/assignments')) { const second = u.includes('page_after_id'), inc = u.includes('updated_after'); return J({ data_updated_at: '2026-12-27T00:00:00Z', pages: { next_url: second || inc ? null : u + '&page_after_id=2' }, data: (inc ? [[2, 'vocabulary', '', '', 5]] : second ? v.slice(2) : v.slice(0, 2)).map((x) => ({ data: { subject_id: x[0], srs_stage: x[4], hidden: false } })) }); }
+      const ids = new URL(u).searchParams.get('ids').split(',').map(Number); return J({ pages: { next_url: null }, data: v.filter((x) => ids.includes(x[0])).map((x) => ({ id: x[0], data: { characters: x[2], ...(x[3] ? { readings: [{ reading: x[3], accepted_answer: true }] } : {}) } })) });
+    }
     if (!String(u).startsWith('https://api.anthropic.com')) return real(u, o);
     const body = JSON.parse(o.body); window.sent.push(body);
     if (o.headers['x-api-key'] === 'bad') return new Response('{"error":{"message":"x"}}', { status: 401 });
@@ -67,10 +74,17 @@ await pg.evaluate(() => { yomi.set.ahead = 'auto'; });
 await pg.evaluate(() => { yomi.set.ahead = 'off'; window.badOnce = true; }); await key('x', 3500); n = await sent(); await key('Space', 0); await pg.waitForSelector('text=Checking a doubtful word', { timeout: 4000 }); await pg.waitForTimeout(1700); assert.equal(await sent(), n + 2);
 assert.match(await pg.evaluate(() => window.sent.at(-1).messages[2].content), /洞骸.*does not exist.*どうくつ=洞窟/s); assert.match(await text(), /洞窟/); assert(!/洞骸/.test(await text()));
 await key('f', 200); await shot('21-furigana-words'); assert((await pg.locator('.chip rt').count()) >= 3); await pg.evaluate(() => { window.badOnce = false; }); n = await sent(); await pg.click('text=Read again'); await pg.waitForTimeout(1900); assert.equal(await pg.evaluate(() => window.sent.at(-1).model), 'claude-sonnet-5-6'); assert.match(await text(), /洞窟/); await key('z'); await pg.evaluate(() => { yomi.set.ahead = 'auto'; });
+// WaniKani: colours, no furigana on known words, incremental sync
+const wkPage = async () => { await key('Escape', 300); await pg.click('.row >> text=/^Settings/'); await pg.waitForTimeout(150); await pg.click('.row >> text=/^WaniKani/'); await pg.waitForTimeout(150); };
+await wkPage(); await pg.fill('.page input[type=password]', 'nope'); await pg.click('.row >> text=Connect'); await pg.waitForTimeout(250); assert.match(await pg.textContent('.page'), /did not accept this token/);
+await pg.fill('.page input[type=password]', 'wk-ok'); await pg.click('.row >> text=Connect'); await pg.waitForSelector('text=Sync now'); assert.match(await pg.textContent('.page'), /tester, level 7. 3 words known, 1 being learned/); await shot('22-wanikani'); await key('Escape', 200); await key('Escape', 200); await key('Escape', 300);
+await key('f', 300); assert.deepEqual(await pg.$$eval('.jp .w', (n) => n.map((x) => x.className + ':' + x.textContent)), ['w known:村', 'w learning:北きた', 'w new:洞窟どうくつ', 'w known:ある']); await shot('23-colours'); await key('z');
+await wkPage(); await pg.click('.row >> text=Sync now'); await pg.waitForTimeout(400); assert.match(await pg.textContent('.page'), /4 words known, 0 being learned/); assert((await pg.evaluate(() => window.wkCalls.at(-1))).includes('updated_after')); await key('Escape', 200); await key('Escape', 200); await key('Escape', 300);
+await key('v', 300); assert.match(await pg.textContent('.head'), /You know 75% of 4 words/); await shot('24-score'); await key('Escape', 300);
 // backup: export, wipe, restore
 await key('Escape', 300); await pg.click('text=Save 2'); await pg.waitForTimeout(300); await key('Escape', 300); await pg.click('.row >> text=Settings'); await pg.waitForTimeout(200); await pg.click('.row >> text=Backup'); await pg.waitForTimeout(400); await shot('17-backup');
 const [dl] = await Promise.all([pg.waitForEvent('download'), pg.click('text=Export a backup')]); assert.match(dl.suggestedFilename(), /^yomikomi-\d{4}-\d\d-\d\d\.yomikomi$/); await dl.saveAs(out + '/b.yomikomi');
-const zlib = await import('node:zlib'), raw = zlib.gunzipSync(fs.readFileSync(out + '/b.yomikomi')).toString(); assert(!/apiKey|"good"/.test(raw), 'no API key in the backup'); assert(!raw.includes('"bytes"'), 'no game in the backup');
+const zlib = await import('node:zlib'), raw = zlib.gunzipSync(fs.readFileSync(out + '/b.yomikomi')).toString(); assert(!/apiKey|"good"|wkToken|wk-ok/.test(raw), 'no keys in the backup'); assert(!raw.includes('"bytes"'), 'no game in the backup');
 const other = await (await b.newContext({ viewport: { width: 1180, height: 860 } })).newPage(); other.on('pageerror', (e) => errs.push(e.message)); await other.goto('http://localhost:8137/'); await other.waitForSelector('.home');
 await other.setInputFiles('#restore', { name: 'x.yomikomi', mimeType: 'application/octet-stream', buffer: Buffer.from('nope') }); await other.waitForTimeout(200); assert.match(await other.textContent('#toast'), /not a Yomikomi backup/);
 await other.setInputFiles('#restore', out + '/b.yomikomi'); await other.waitForSelector('text=Restore this backup?'); await other.screenshot({ path: out + '/18-restore.png' }); await other.click('.row >> text=/^Restore$/'); await other.waitForTimeout(700); assert.match(await other.textContent('#toast'), /Backup restored/);

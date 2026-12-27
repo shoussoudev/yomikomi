@@ -14,7 +14,7 @@
 - Review mode: play without help while dialogue is recorded, then read the whole scene (V / L3, or the menu) and translate it in one go. Scenes split after 2 minutes without new text. Shown as a flat script without the game's boxes (pictures only for lines not translated yet); translations start hidden, a line opens to its translation and words.
 - Backups (`.yomikomi`, gzipped JSON) leave out games and the API key; the Android version should read the same file.
 - Haiku invents kanji compounds from kana (real case: はかばね read as 墓骸 instead of 墓場 + ね). `js/dict.js` checks every word against JMdict; a failed check triggers one more request with dictionary candidates; words still failing get a red ?. "Read again" uses Sonnet 5.6.
-- Look: dialogue-box logo (よ and ▼ in `icon.svg`) in Famicom colours: cream, burgundy, gold, black. Not close to Nintendo's own logos. Word colours to come: known = plain, learning = gold, new = burgundy.
+- Look: dialogue-box logo (よ and ▼ in `icon.svg`) in Famicom colours: cream, burgundy, gold, black. Not close to Nintendo's own logos. WaniKani word colours: known (Guru+) = plain and no furigana (setting `rubyKnown`), learning (Apprentice) = gold line, new = dotted burgundy line.
 - Model: Claude Haiku 5.5, one request per text box (reading and translation together).
 
 ## Order of work
@@ -22,8 +22,9 @@
 
 - GBA targets: MOTHER 1+2, then MOTHER 3. MOTHER (Famicom) and MOTHER 2 (Super Famicom) can already be tried with the current emulators. Check: mostly-kana text, and どせいさん's handwriting-style font.
 - PS1 needs: different default shortcuts (PS1 games use L2/R2; try L3/R3), disc images not loaded whole into memory, text detection for see-through and coloured boxes, the owner's own BIOS file for some games.
+- PS1 games in order: ぼくのなつやすみ, then ファイナルファンタジーIX (Jiten: average, about 294,000 characters, four discs so disc changing is needed). Japanese FF9 scripts exist online for a prepared script the player imports; never put one in this repo.
 - Companion mode: the owner plays in a separate emulator and Yomikomi reads the screen on a button press (Android screen capture permission); help on the Thor's lower screen. This is the route for PS2 (ぼくらのかぞく, Steamboy, SkyGunner). Do not build a PS2 emulator into Yomikomi; the 2S is too weak for PS2.
 
 ## Structure
-- `js/core.js` emulator layer (libretro cores in `cores/`), `js/detect.js` finds finished text boxes, `js/translate.js` the Claude request and furigana, `js/store.js` browser storage, `js/app.js` everything on screen.
+- `js/core.js` emulator layer (libretro cores in `cores/`), `js/detect.js` finds finished text boxes, `js/translate.js` the Claude request and furigana, `js/dict.js` word check, `js/wanikani.js` read-only progress sync, `js/store.js` browser storage, `js/app.js` everything on screen.
 - `tools/demo/` builds the demo game; `tests/` has a core test and a browser test with a fake Claude answer.
