@@ -16,6 +16,7 @@
 ## Order of work
 1. Browser version (done) 2. Extract Ranma's script from the owner's file, on his side only 3. WaniKani colours, Jiten level and known-word score (credit Jiten, CC BY-SA 4.0; look games up one at a time) 4. APK, then offline mode (ML Kit, JMdict, learned fonts) 5. GBA 6. PS1, starting with ぼくのなつやすみ 7. Companion mode 8. Later: flashcards, shared directory of levels.
 
+- GBA targets: MOTHER 1+2, then MOTHER 3. MOTHER (Famicom) and MOTHER 2 (Super Famicom) can already be tried with the current emulators. Check: mostly-kana text, and どせいさん's handwriting-style font.
 - PS1 needs: different default shortcuts (PS1 games use L2/R2; try L3/R3), disc images not loaded whole into memory, text detection for see-through and coloured boxes, the owner's own BIOS file for some games.
 - Companion mode: the owner plays in a separate emulator and Yomikomi reads the screen on a button press (Android screen capture permission); help on the Thor's lower screen. This is the route for PS2 (ぼくらのかぞく, Steamboy, SkyGunner). Do not build a PS2 emulator into Yomikomi; the 2S is too weak for PS2.
 
