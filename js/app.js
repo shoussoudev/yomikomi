@@ -141,7 +141,7 @@ async function requestHelp(e, ahead) {
   } catch (err) {
     if (job.ctl.signal.aborted) return;
     if (ahead) quietUntil = Date.now() + (err.status === 401 ? 36e5 : 6e4); // do not keep failing in the background
-    if (shown()) view.error = err.message;
+    if (shown()) view.error = err.message; return err.message;
   } finally { jobs.delete(e.id); if (shown()) render(); }
 }
 function fetchHelp() {
@@ -234,12 +234,41 @@ async function menu() {
   const when = (s) => (s ? new Date(s.t).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : 'Empty');
   showPage([el('h1', { textContent: game.name }), row('Continue', closeOverlay, '', 'main'),
     ...[1, 2, 3].map((n) => el('div', { className: 'two' }, row(`Save ${n}`, async () => { await db.put('saves', { t: Date.now(), data: core.saveState() }, `${game.id}:state${n}`); closeOverlay(); toast(`Saved in ${n}`); }, when(st[n - 1])), row(`Load ${n}`, () => { if (!st[n - 1]) return toast('Nothing saved here yet'); core.loadState(st[n - 1].data); watcher.reset(); closeOverlay(); toast(`Loaded ${n}`); }))),
-    row('Saved words', wordsPage), row('Notes for the translator', notesPage, 'Names and ways of speaking in this game'), row('Settings', settingsPage), row('Restart game', () => { core.reset(); watcher.reset(); closeOverlay(); }), row('Other games', home)], closeOverlay);
+    row('Review dialogue', () => reviewPage(), 'Read past scenes with their translation'), row('Saved words', wordsPage), row('Notes for the translator', notesPage, 'Names and ways of speaking in this game'), row('Settings', settingsPage), row('Restart game', () => { core.reset(); watcher.reset(); closeOverlay(); }), row('Other games', home)], closeOverlay);
 }
 function notesPage() {
   const t = el('textarea', { rows: 6, value: game.notes, placeholder: 'Example: シャンプー is a girl who speaks broken Japanese.' });
   t.oninput = () => { game.notes = t.value; if (!game.demo) db.put('games', game); };
   showPage([el('h1', { textContent: 'Notes for the translator' }), t, el('p', { className: 'tr', textContent: 'Sent with each translation to help with names and speech.' }), row('Back', menu)], menu); t.focus();
+}
+/* ---------- review: read a whole scene again after playing it ---------- */
+const reveal = new Set(); let showAll = false;
+function scenes() { const out = []; for (const e of past) { const s = out.at(-1); if (s && e.t - s.at(-1).t < 12e4) s.push(e); else out.push([e]); } return out; }
+function price(n) { let s = {}; try { s = JSON.parse(localStorage.getItem('yomikomi:spent')) || {}; } catch { /* none yet */ } const c = n * (s.usd && s.n > (s.other || 0) ? s.usd / (s.n - (s.other || 0)) : 0.0004); return set.model.includes('haiku') ? (c < 0.01 ? ', under 1 cent' : `, about $${c.toFixed(2)}`) : ''; }
+function reviewItem(e) {
+  const n = el('div', { className: 'line' }, bandImg(e)), open = showAll || reveal.has(e.id);
+  if (!usable(e.help)) return n;
+  for (const l of e.help.lines) {
+    const p = el('p', { className: 'jp', lang: 'ja' }); for (const w of l.words) ruby(p, w, true); if (!l.words.length) p.append(l.text);
+    n.append(p); if (open) { for (const g of langs()) n.append(el('p', { className: 'tr', lang: g, textContent: l[g] })); if (l.note) n.append(el('p', { className: 'note', textContent: set.lang === 'fr' && l.note_fr ? l.note_fr : l.note })); }
+  }
+  const i = past.indexOf(e);
+  n.append(el('div', { className: 'acts' }, showAll ? null : el('button', { textContent: open ? 'Hide translation' : 'Show translation', onclick: () => { if (open) reveal.delete(e.id); else reveal.add(e.id); const m = reviewItem(e); n.replaceWith(m); $('button', m)?.focus(); } }),
+    el('button', { textContent: 'Words', onclick: () => { closeOverlay(); Object.assign(view, { open: true, live: false, i, step: 2, sel: 0, error: '' }); render(); } })));
+  return n;
+}
+function reviewPage(at) {
+  if (!core) return; const all = scenes(), k = Math.max(0, Math.min(all.length - 1, at ?? all.length - 1)), scene = all[k] || [], todo = scene.filter((e) => !usable(e.help));
+  const nodes = new Map(scene.map((e) => [e.id, reviewItem(e)]));
+  const when = scene[0] && new Date(scene[0].t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  const go = row(`Translate this scene (${todo.length})`, async () => {
+    if (!set.apiKey) return settingsPage(); if (go.dataset.on) return; go.dataset.on = '1'; let done = 0, bad = ''; const queue = [...todo];
+    const work = async () => { for (let e; !bad && go.isConnected && (e = queue.shift());) { while (jobs.has(e.id)) await new Promise((r) => setTimeout(r, 200)); bad ||= (await requestHelp(e, false)) || ''; done++; go.firstChild.data = `Translating ${done} of ${todo.length}…`; for (const x of scene) if (usable(x.help) && !nodes.get(x.id).querySelector('.jp')) { const m = reviewItem(x); nodes.get(x.id).replaceWith(m); nodes.set(x.id, m); } } };
+    await Promise.all([work(), work(), work()]); if (bad) toast(bad); if (go.isConnected) reviewPage(k);
+  }, `${todo.length === 1 ? '1 text box' : todo.length + ' text boxes'}${price(todo.length)}`, 'main');
+  showPage([el('h1', { textContent: 'Review' }), scene.length ? el('p', { className: 'tr', textContent: `Scene ${k + 1} of ${all.length}, ${when}` }) : el('p', { className: 'tr', textContent: 'Play for a while. The dialogue you see is recorded and waits for you here.' }),
+    todo.length ? go : scene.length ? row(showAll ? 'Hide all translations' : 'Show all translations', () => { showAll = !showAll; reviewPage(k); }) : null,
+    el('div', { className: 'two' }, k > 0 ? row('Earlier scene', () => reviewPage(k - 1)) : null, k < all.length - 1 ? row('Later scene', () => reviewPage(k + 1)) : null), row('Back to game', closeOverlay), ...nodes.values()].filter(Boolean), closeOverlay);
 }
 const choice = (name, key, opts, sub) => { const s = el('select', { ariaLabel: name }); for (const [v, t] of opts) s.append(el('option', { value: v, textContent: t })); s.value = String(set[key]); s.onchange = () => { set[key] = typeof db.defaults[key] === 'boolean' ? s.value === 'true' : s.value; keep(); render(); }; return el('div', { className: 'set' }, el('span', {}, name, sub ? el('small', { textContent: sub }) : null), s); };
 const YN = [['true', 'On'], ['false', 'Off']];
@@ -281,7 +310,7 @@ $('#restore').onchange = async (ev) => {
       const { apiKey, device } = set; Object.assign(set, b.settings, { apiKey, device }); keep(); words = new Map((await db.all('words')).map((w) => [w.id, w])); ctx.clearRect(0, 0, canvas.width, canvas.height); render(); await home(); toast('Backup restored');
     })], backupPage);
 };
-const KEYS = [['step', 'Read, step by step (R2)'], ['full', 'Show everything (L2)'], ['older', 'Earlier dialogue'], ['newer', 'Later dialogue'], ['menu', 'Menu'], ['a', 'A'], ['b', 'B'], ['x', 'X'], ['y', 'Y'], ['l', 'L'], ['r', 'R'], ['start', 'Start'], ['select', 'Select'], ['up', 'Up'], ['down', 'Down'], ['left', 'Left'], ['right', 'Right']];
+const KEYS = [['step', 'Read, step by step (R2)'], ['full', 'Show everything (L2)'], ['older', 'Earlier dialogue'], ['newer', 'Later dialogue'], ['review', 'Review the scene (L3)'], ['menu', 'Menu'], ['a', 'A'], ['b', 'B'], ['x', 'X'], ['y', 'Y'], ['l', 'L'], ['r', 'R'], ['start', 'Start'], ['select', 'Select'], ['up', 'Up'], ['down', 'Down'], ['left', 'Left'], ['right', 'Right']];
 let binding = null;
 function keysDialog() {
   const d = $('#keys'); d.replaceChildren(el('h2', { textContent: 'Keys' }), el('p', { textContent: 'Click a key, then press the one you want. Controllers work too: R2 and L2 open the help, the right stick goes back through dialogue.' }),
@@ -296,6 +325,7 @@ function sync() { if (core) for (const [n, id] of Object.entries(BTN)) core.butt
 const block = new Set();
 function releaseAll() { for (const s of Object.values(held)) for (const b of s) block.add(b); sync(); }
 function act(b) { // one press
+  if (b === 'review') { if (core && !overlay.classList.contains('on')) { if (view.open) close(); reviewPage(); } return; }
   if (b === 'menu') { if (overlay.classList.contains('on')) backTo?.(); else menu(); return; }
   if (overlay.classList.contains('on')) {
     const f = [...overlay.querySelectorAll('button,select,input,textarea')], i = f.indexOf(document.activeElement);
@@ -320,7 +350,7 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => { const b = actionOf(e.code); if (b) release('key', b); });
 addEventListener('blur', () => { for (const s of Object.values(held)) s.clear(); block.clear(); sync(); });
-const PAD = { 0: 'b', 1: 'a', 2: 'y', 3: 'x', 4: 'l', 5: 'r', 8: 'select', 9: 'start', 12: 'up', 13: 'down', 14: 'left', 15: 'right', 16: 'menu', 11: 'menu' };
+const PAD = { 0: 'b', 1: 'a', 2: 'y', 3: 'x', 4: 'l', 5: 'r', 8: 'select', 9: 'start', 12: 'up', 13: 'down', 14: 'left', 15: 'right', 16: 'menu', 11: 'menu', 10: 'review' };
 function readPads() {
   const now = new Set();
   for (const p of navigator.getGamepads?.() || []) if (p) {

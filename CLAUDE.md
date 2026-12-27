@@ -11,6 +11,7 @@
 - R2 = step by step (furigana, words, translation). L2 = everything. Right stick = earlier dialogue. All can be changed.
 - Panel at the bottom by default; the picture slides up so the text box stays visible. Top or automatic in settings.
 - Dialogue is saved while playing. Help is prepared ahead while the player keeps using it (asked within the last 10 text boxes), because waiting at each line felt slow; settings: often / always / never. Answers are streamed and shown as they arrive. English, French or both.
+- Review mode: play without help while dialogue is recorded, then read the whole scene (V / L3, or the menu) and translate it in one go. Scenes split after 2 minutes without new text. Translations start hidden.
 - Backups (`.yomikomi`, gzipped JSON) leave out games and the API key; the Android version should read the same file.
 - Model: Claude Haiku 5.5, one request per text box (reading and translation together).
 

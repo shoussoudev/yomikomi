@@ -25,7 +25,7 @@ const KEY = 'yomikomi:settings';
 export const defaults = {
   device: 'rp2s', lang: 'en', ahead: 'auto', panel: 'bottom', side: 'right', hints: true, big: false, thorPause: false, volume: 0.6,
   apiKey: '', model: 'claude-haiku-5-5',
-  keys: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', a: 'KeyX', b: 'KeyZ', x: 'KeyS', y: 'KeyA', l: 'KeyQ', r: 'KeyW', start: 'Enter', select: 'ShiftRight', step: 'Space', full: 'KeyF', older: 'BracketLeft', newer: 'BracketRight', menu: 'Escape' },
+  keys: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', a: 'KeyX', b: 'KeyZ', x: 'KeyS', y: 'KeyA', l: 'KeyQ', r: 'KeyW', start: 'Enter', select: 'ShiftRight', step: 'Space', full: 'KeyF', older: 'BracketLeft', newer: 'BracketRight', menu: 'Escape', review: 'KeyV' },
   pad: { step: 7, full: 6 },
 };
 export function loadSettings() {

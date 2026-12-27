@@ -55,6 +55,11 @@ let n = await sent(); await key('z'); await key('f', 300); assert.equal(await se
 await key('x', 4200); assert.equal(await sent(), n + 1, 'prepared ahead'); await key('Space', 0); assert.match(await text(), /村/); await shot('16-ahead'); assert.equal(await sent(), n + 1); await key('z');
 await pg.evaluate(() => { yomi.set.ahead = 'off'; }); await key('x', 3500); assert.equal(await sent(), n + 1, 'off means off'); await pg.evaluate(() => { yomi.set.ahead = 'auto'; });
 fs.writeFileSync(out + '/request.json', JSON.stringify(await pg.evaluate(() => window.sent.at(-1))));
+// play without help, then review the scene
+await pg.evaluate(() => { yomi.set.ahead = 'off'; }); await key('v', 400); await shot('19-review'); assert.match(await pg.textContent('.page'), /Translate this scene \(1\)/); assert(!/Il y a une grotte/.test(await pg.textContent('.page')), 'translations start hidden');
+n = await sent(); await pg.click('text=Translate this scene'); await pg.waitForSelector('text=Show all translations', { timeout: 8000 }); assert.equal(await sent(), n + 1);
+await pg.click('.acts >> text=Show translation'); assert.match(await pg.textContent('.page'), /Il y a une grotte/); await pg.click('text=Show all translations'); await pg.waitForTimeout(150); await shot('20-reviewed');
+await pg.click('.acts >> text=Words'); assert.match(await text(), /洞窟/); await key('z'); await pg.evaluate(() => { yomi.set.ahead = 'auto'; });
 // backup: export, wipe, restore
 await key('Escape', 300); await pg.click('text=Save 2'); await pg.waitForTimeout(300); await key('Escape', 300); await pg.click('.row >> text=Settings'); await pg.waitForTimeout(200); await pg.click('.row >> text=Backup'); await pg.waitForTimeout(400); await shot('17-backup');
 const [dl] = await Promise.all([pg.waitForEvent('download'), pg.click('text=Export a backup')]); assert.match(dl.suggestedFilename(), /^yomikomi-\d{4}-\d\d-\d\d\.yomikomi$/); await dl.saveAs(out + '/b.yomikomi');
