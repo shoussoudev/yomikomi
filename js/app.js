@@ -6,7 +6,7 @@ import { gameFor } from './games.js';
 import * as wk from './wanikani.js';
 import * as db from './store.js';
 
-const VERSION = '2026-12-27.2'; // keep the same as version.txt
+const VERSION = '2026-12-27.3'; // keep the same as version.txt
 const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null && k !== false)); return n; };
 const set = db.loadSettings();
@@ -67,18 +67,29 @@ function loop(t) {
   let ran = false; while (owed >= 1) { core.run(); owed--; ran = true; if (core.frame % 4 === 0 && core.rgba) follow(), watcher.look(core.rgba, core.width, core.height); }
   if (ran && core.rgba && !(view.open && !view.live)) draw(core.rgba, core.width, core.height);
 }
-async function start(name, bytes, demo) {
-  toast('Loading…'); await keepSave();
+// Choosing a game opens its page; nothing runs until Play.
+async function choose(name, bytes, demo) {
   try {
-    const system = systemFor(name, bytes), c = await createCore(system, bytes);
-    const id = demo ? 'demo' : await db.hash(bytes), old = await db.get('games', id);
-    game = { id, name: demo ? 'Yomikomi demo' : name.replace(/\.[^.]+$/, ''), system, notes: old?.notes ?? startNotes(name), bytes: demo ? null : bytes, used: Date.now(), demo: !!demo };
-    if (!demo) await db.put('games', game);
+    const id = demo ? 'demo' : await db.hash(bytes); if (core && game?.id === id) return menu();
+    await keepSave(); if (batch) batch.stop = true; for (const j of jobs.values()) j.ctl.abort();
+    const old = await db.get('games', id), known = demo ? null : gameFor(bytes), help = (known && await db.get('saves', id + ':script')) || [], told = await db.historyOf(id);
+    if (readyDirty && game) { readyDirty = false; await db.put('saves', [...ready], game.id + ':script'); }
+    core = null; view.open = false; sinceAsk = Infinity; lastSave = ''; seen = null; releaseAll(); node?.port.postMessage('clear');
+    game = { id, name: demo ? 'Yomikomi demo' : name.replace(/\.[^.]+$/, ''), system: systemFor(name, bytes), notes: old?.notes ?? startNotes(name), bytes, used: old?.used || 0, demo: !!demo };
     pack = demo ? { help: await (await fetch('demo/help.json')).json(), page: () => core.ram()[0x10] } : null;
-    script = demo ? null : gameFor(bytes); ready = new Map((script && await db.get('saves', id + ':script')) || []); seen = null;
-    c.setSave(await db.get('saves', id + ':sram')); c.onAudio = pushAudio;
-    core = c; past = await db.historyOf(id); view.open = false; view.i = past.length - 1;
-    watcher = new Watcher((t, grew) => { const n = script?.now(core.ram()); if (n != null) return picture(n, t); remember(t, grew); prepare(past[past.length - 1]); }); for (const j of jobs.values()) j.ctl.abort(); sinceAsk = Infinity; lastSave = ''; releaseAll(); closeOverlay(); render(); toast(game.name);
+    script = known; ready = new Map(help); past = told; view.i = past.length - 1;
+    if (!demo) await db.put('games', game);
+    render(); await menu();
+  } catch (e) { console.error(e); toast(e.message || 'This game could not be opened.'); }
+}
+async function launch(state) {
+  sound(); toast('Loading…'); const g = game;
+  try {
+    const c = await createCore(g.system, g.bytes), save = await db.get('saves', g.id + ':sram'); if (game !== g) return;
+    c.setSave(save); if (state) { c.run(); if (!c.loadState(state)) toast('This save could not be loaded.'); }
+    core = c; c.onAudio = pushAudio; watcher = new Watcher((t, grew) => { const n = script?.now(core.ram()); if (n != null) return picture(n, t); remember(t, grew); prepare(past[past.length - 1]); });
+    g.used = Date.now(); if (!g.demo) db.put('games', g);
+    releaseAll(); closeOverlay(); render(); toast(g.name);
   } catch (e) { console.error(e); toast(e.message || 'This game could not be started.'); }
 }
 const startNotes = (name) => (/ranma|らんま/i.test(name) ? 'Based on the manga Ranma ½. People: 乱馬 Ranma (rough, boyish speech), あかね Akane, 玄馬 Genma (Ranma\'s father, turns into a panda), 良牙 Ryoga, シャンプー Shampoo (speaks broken Japanese), ムース Mousse, コロン Cologne, 朱猫団 the Red Cat Gang. 闘気 is the energy used for special moves.' : '');
@@ -258,22 +269,30 @@ let backTo = null;
 function showPage(nodes, back) { backTo = back; overlay.replaceChildren(el('div', { className: 'page' }, ...nodes)); overlay.classList.add('on'); overlay.scrollTop = 0; $('.row', overlay)?.focus({ preventScroll: true }); releaseAll(); node?.port.postMessage('clear'); }
 function closeOverlay() { overlay.classList.remove('on'); overlay.replaceChildren(); document.activeElement?.blur(); releaseAll(); }
 const row = (t, f, sub, cls = '') => el('button', { className: 'row ' + cls, onclick: f }, t, sub ? el('small', { textContent: sub }) : null);
-const goBack = () => (core ? menu : home)();
+let main = 'home'; // the page that Settings, words and backups return to
+const goBack = () => (main === 'game' && game ? menu : home)(), leave = () => (core ? closeOverlay : menu)();
 async function home() {
+  main = 'home';
   const games = (await db.all('games')).filter((g) => g.bytes).sort((a, b) => b.used - a.used);
   showPage([el('img', { className: 'logo', src: 'icon.svg', alt: '' }), el('div', { className: 'mark', textContent: '読み込み' }), el('p', { textContent: 'Play old games. Learn Japanese.' }),
     row('Open a game', () => $('#file').click(), 'NES or SNES, also inside a .zip', 'main'), row('Try the demo', demo, 'No game or API key needed'),
-    ...games.slice(0, 6).map((g) => row(g.name, () => start(g.name + (g.system === 'nes' ? '.nes' : '.sfc'), g.bytes), g.system.toUpperCase())), row('Saved words', wordsPage), row('Settings', settingsPage), row('Backup', backupPage)], core ? closeOverlay : null);
+    ...games.slice(0, 6).map((g) => row(g.name, () => choose(g.name + (g.system === 'nes' ? '.nes' : '.sfc'), g.bytes), g.system.toUpperCase())), row('Saved words', wordsPage), row('Settings', settingsPage), row('Backup', backupPage)], core ? closeOverlay : null);
   $('.page').classList.add('home');
 }
-async function demo() { await sound(); start('yomi.sfc', new Uint8Array(await (await fetch('demo/yomi.sfc')).arrayBuffer()), true); }
+async function demo() { sound(); await choose('yomi.sfc', new Uint8Array(await (await fetch('demo/yomi.sfc')).arrayBuffer()), true); if (game?.demo && !core) launch(); else closeOverlay(); }
+// The page of the chosen game: before playing, and as the menu while it runs.
 async function menu() {
-  if (!core) return home(); if (view.open) close();
-  const st = await Promise.all([1, 2, 3].map((n) => db.get('saves', `${game.id}:state${n}`)));
+  if (!game) return home(); if (view.open) close(); main = 'game';
+  const st = await Promise.all([1, 2, 3].map((n) => db.get('saves', `${game.id}:state${n}`))), run = !!core;
   const when = (s) => (s ? new Date(s.t).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : 'Empty');
-  showPage([el('h1', { textContent: game.name }), row('Continue', closeOverlay, '', 'main'),
-    ...[1, 2, 3].map((n) => el('div', { className: 'two' }, row(`Save ${n}`, async () => { await db.put('saves', { t: Date.now(), data: core.saveState() }, `${game.id}:state${n}`); closeOverlay(); toast(`Saved in ${n}`); }, when(st[n - 1])), row(`Load ${n}`, () => { if (!st[n - 1]) return toast('Nothing saved here yet'); core.loadState(st[n - 1].data); watcher.reset(); closeOverlay(); toast(`Loaded ${n}`); }))),
-    row('Review dialogue', () => reviewPage(), 'Read past scenes with their translation'), script ? row('Prepare the whole game', () => preparePage(), 'Exact text, help without waiting, also offline') : null, row('Saved words', wordsPage), row('Notes for the translator', notesPage, 'Names and ways of speaking in this game'), row('Settings', settingsPage), row('Restart game', () => { core.reset(); watcher.reset(); closeOverlay(); }), row('Home', home, 'Back to the start screen to open another game')].filter(Boolean), closeOverlay);
+  const done = script ? script.list.length - missing().length : 0, all = script?.list.length;
+  showPage([el('h1', { textContent: script?.title || game.name }),
+    run ? row('Continue', closeOverlay, '', 'main') : row('Play', () => launch(), game.used ? `Last played ${ago(game.used)}` : game.system.toUpperCase(), 'main'),
+    ...(run ? [1, 2, 3].map((n) => el('div', { className: 'two' }, row(`Save ${n}`, async () => { await db.put('saves', { t: Date.now(), data: core.saveState() }, `${game.id}:state${n}`); closeOverlay(); toast(`Saved in ${n}`); }, when(st[n - 1])), row(`Load ${n}`, () => { if (!st[n - 1]) return toast('Nothing saved here yet'); core.loadState(st[n - 1].data); watcher.reset(); closeOverlay(); toast(`Loaded ${n}`); })))
+      : st.map((x, i) => x && row(`Play from save ${i + 1}`, () => launch(x.data), when(x)))),
+    script ? row('Prepare the whole game', () => preparePage(), done === all ? 'Ready: help without waiting, also offline' : done ? `${done} of ${all} speeches ready` : 'Exact text, help without waiting, also offline') : null,
+    past.length || run ? row('Review dialogue', () => reviewPage(), 'Read past scenes with their translation') : null, row('Saved words', wordsPage), row('Notes for the translator', notesPage, 'Names and ways of speaking in this game'), row('Settings', settingsPage),
+    run ? row('Restart game', () => { core.reset(); watcher.reset(); closeOverlay(); }) : null, row('Home', home, 'Back to the start screen to open another game')].filter(Boolean), run ? closeOverlay : home);
 }
 function notesPage() {
   const t = el('textarea', { rows: 6, value: game.notes, placeholder: 'Example: シャンプー is a girl who speaks broken Japanese.' });
@@ -341,7 +360,7 @@ function reviewItem(e, prev) {
   return n;
 }
 function reviewPage(at) {
-  if (!core) return; const all = scenes(), k = Math.max(0, Math.min(all.length - 1, at ?? all.length - 1)), scene = (all[k] || []).filter((e, i, a) => !i || (e.at && e.at !== a[i - 1].at) || !e.sig || !a[i - 1].sig || compare(a[i - 1], e) !== 'same'), prev = (e) => scene[scene.indexOf(e) - 1], todo = scene.filter((e) => !usable(e.help));
+  if (!game) return; const all = scenes(), k = Math.max(0, Math.min(all.length - 1, at ?? all.length - 1)), scene = (all[k] || []).filter((e, i, a) => !i || (e.at && e.at !== a[i - 1].at) || !e.sig || !a[i - 1].sig || compare(a[i - 1], e) !== 'same'), prev = (e) => scene[scene.indexOf(e) - 1], todo = scene.filter((e) => !usable(e.help));
   const nodes = new Map(scene.map((e) => [e.id, reviewItem(e, prev(e))]));
   const when = scene[0] && new Date(scene[0].t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
   const go = row(`Translate this scene (${todo.length})`, async () => {
@@ -354,8 +373,8 @@ function reviewPage(at) {
   const score = wk.on() && met.size ? `You know ${Math.round([...met.values()].filter((x) => x === 'known').length / met.size * 100)}% of ${met.size} words` : '';
   const head = el('div', { className: 'head' }, el('span', { title: scene.length ? when : '' }, score || (scene.length ? when : 'Review')),
     all.length > 1 ? el('span', { className: 'pages' }, small('◀', () => reviewPage(k - 1), k === 0), `${k + 1} / ${all.length}`, small('▶', () => reviewPage(k + 1), k === all.length - 1)) : null,
-    scene.some((e) => usable(e.help)) ? small(showAll ? 'Hide translations' : 'Show translations', () => { const y = overlay.scrollTop; showAll = !showAll; reviewPage(k); overlay.scrollTop = y; }) : null, small('Close', closeOverlay));
-  showPage([head, scene.length ? null : el('p', { className: 'tr', textContent: 'Play for a while. The dialogue you see is recorded and waits for you here.' }), todo.length ? go : null, el('div', { className: 'script' }, ...nodes.values())].filter(Boolean), closeOverlay);
+    scene.some((e) => usable(e.help)) ? small(showAll ? 'Hide translations' : 'Show translations', () => { const y = overlay.scrollTop; showAll = !showAll; reviewPage(k); overlay.scrollTop = y; }) : null, small('Close', leave));
+  showPage([head, scene.length ? null : el('p', { className: 'tr', textContent: 'Play for a while. The dialogue you see is recorded and waits for you here.' }), todo.length ? go : null, el('div', { className: 'script' }, ...nodes.values())].filter(Boolean), leave);
   if (!todo.length) $('.say', overlay)?.focus({ preventScroll: true });
 }
 const choice = (name, key, opts, sub) => { const s = el('select', { ariaLabel: name }); for (const [v, t] of opts) s.append(el('option', { value: v, textContent: t })); s.value = String(set[key]); s.onchange = () => { set[key] = typeof db.defaults[key] === 'boolean' ? s.value === 'true' : s.value; keep(); render(); }; return el('div', { className: 'set' }, el('span', {}, name, sub ? el('small', { textContent: sub }) : null), s); };
@@ -403,7 +422,7 @@ $('#restore').onchange = async (ev) => {
   const n = new Set(b.saves.map(([k]) => k.split(':')[0])).size;
   showPage([el('h1', { textContent: 'Restore this backup?' }), el('p', { className: 'tr', textContent: `Made ${new Date(b.made).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}: ${amounts(b.words.length, n, b.history.length)}. Saves here for the same games will be replaced. Your words are kept and added to.` }),
     row('Cancel', backupPage), row('Restore', async () => {
-      core = game = null; view.open = false; past = []; for (const j of jobs.values()) j.ctl.abort(); // the running game must not overwrite the restored save
+      core = game = script = null; view.open = false; past = []; for (const j of jobs.values()) j.ctl.abort(); // the running game must not overwrite the restored save
       try { await db.restore(b); } catch (e) { console.error(e); toast('The backup could not be restored.'); return home(); }
       const { apiKey, wkToken, device } = set; Object.assign(set, b.settings, { apiKey, wkToken, device }); keep(); words = new Map((await db.all('words')).map((w) => [w.id, w])); ctx.clearRect(0, 0, canvas.width, canvas.height); render(); await home(); toast('Backup restored');
     })], backupPage);
@@ -480,7 +499,7 @@ function fit() { const f = $('#frame'), d = $('#desk'); f.style.zoom = 1; const 
 $('#device').onchange = (e) => { set.device = e.target.value; keep(); e.target.blur(); render(); fit(); };
 $('#keysBtn').onclick = () => keysDialog(); addEventListener('resize', fit);
 $('#file').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) openFile(f); };
-async function openFile(f) { await sound(); try { const r = await db.readRom(f); await start(r.name, r.bytes); } catch (e) { toast(e.message); } }
+async function openFile(f) { await sound(); try { const r = await db.readRom(f); await choose(r.name, r.bytes); } catch (e) { toast(e.message); } }
 addEventListener('dragover', (e) => e.preventDefault()); addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) openFile(f); });
 
 for (const w of await db.all('words')) words.set(w.id, w);
