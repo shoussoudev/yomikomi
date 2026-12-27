@@ -7,7 +7,7 @@ import * as wk from './wanikani.js';
 import * as jiten from './jiten.js';
 import * as db from './store.js';
 
-const VERSION = '2026-12-27.4'; // keep the same as version.txt
+const VERSION = '2026-12-27.5'; // keep the same as version.txt
 const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null && k !== false)); return n; };
 const set = db.loadSettings();
@@ -244,8 +244,8 @@ function render() {
       if (!view.live) sc.append(el('p', { className: 'when', textContent: `Earlier dialogue, ${view.i + 1} of ${past.length}` }));
       const job = jobs.get(e.id);
       if (job && !usable(e.help)) { if (job.part) sc.append(...sentences(job.part), el('div', { className: 'more' }), job.checking ? el('p', { className: 'when', textContent: 'Checking a doubtful word…' }) : ''); else sc.append(el('div', { className: 'wait' }, el('i')), el('p', { className: 'tr', textContent: 'Reading the screen…' })); }
-      else if (view.error === 'key') sc.append(el('p', { className: 'err', textContent: 'Add your Claude API key to translate this game.' }), el('button', { className: 'row', textContent: 'Open settings', onclick: () => { close(); settingsPage(); } }));
-      else if (view.error) sc.append(el('p', { className: 'err', textContent: view.error }), el('button', { className: 'row', textContent: 'Try again', onclick: fetchHelp }));
+      else if (view.error === 'key') sc.append(el('p', { className: 'err', textContent: 'Add your Claude API key to translate this game.' }), el('div', { className: 'menu' }, el('button', { className: 'row', textContent: 'Open settings', onclick: () => { close(); settingsPage(); } })));
+      else if (view.error) sc.append(el('p', { className: 'err', textContent: view.error }), el('div', { className: 'menu' }, el('button', { className: 'row', textContent: 'Try again', onclick: fetchHelp })));
       else if (usable(e.help)) { if (e.help.lines.length) { sc.append(...sentences(e.help.lines)); if (view.step === 3 && !pack) sc.append(el('button', { className: 'again', textContent: 'Looks wrong? Read again with the stronger model', onclick: readAgain })); } else sc.append(el('p', { className: 'tr', textContent: 'No Japanese text found on this screen.' })); }
       else sc.append(el('p', { className: 'tr', textContent: 'Not translated yet.' }));
       const next = !usable(e.help) && !job ? 'translate' : ['furigana', 'words', 'translation', ''][view.step];
@@ -267,7 +267,9 @@ function bandImg(h) { const c = el('canvas', { width: h.w, height: h.bottom - h.
 
 /* ---------- pages: home, menu, settings, words ---------- */
 let backTo = null;
-function showPage(nodes, back) { backTo = back; overlay.replaceChildren(el('div', { className: 'page' }, ...nodes)); overlay.classList.add('on'); overlay.scrollTop = 0; $('.row', overlay)?.focus({ preventScroll: true }); releaseAll(); node?.port.postMessage('clear'); }
+// rows that follow each other share one framed menu
+function framed(nodes) { const out = []; let m = null; for (const n of nodes) { if (n?.classList?.contains('row') || n?.classList?.contains('two')) { if (!m) out.push(m = el('div', { className: 'menu' })); m.append(n); } else { m = null; out.push(n); } } return out; }
+function showPage(nodes, back) { nodes = framed(nodes); backTo = back; overlay.replaceChildren(el('div', { className: 'page' }, ...nodes)); overlay.classList.add('on'); overlay.scrollTop = 0; $('.row', overlay)?.focus({ preventScroll: true }); releaseAll(); node?.port.postMessage('clear'); }
 function closeOverlay() { overlay.classList.remove('on'); overlay.replaceChildren(); document.activeElement?.blur(); releaseAll(); }
 const row = (t, f, sub, cls = '') => el('button', { className: 'row ' + cls, onclick: f }, t, sub ? el('small', { textContent: sub }) : null);
 let main = 'home'; // the page that Settings, words and backups return to
