@@ -306,21 +306,6 @@
    "match": "seiken ?densetsu (ii|2)\\b|聖剣伝説 ?(II|2)"
   },
   {
-   "id": 134329,
-   "title": "スーパーメトロイド",
-   "romaji": "Super Metroid",
-   "english": "Super Metroid",
-   "year": 1994,
-   "level": 3.65,
-   "chars": 412,
-   "words": 89,
-   "kanji": 82,
-   "sys": [
-    "snes"
-   ],
-   "match": "super ?metroid|スーパーメトロイド"
-  },
-  {
    "id": 107636,
    "title": "Mother 2 ギーグの逆襲",
    "romaji": "Mother 2",

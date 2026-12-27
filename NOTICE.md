@@ -5,3 +5,6 @@
 - `dict/jmdict-words.gz`: spellings and readings from JMdict, property of the Electronic Dictionary Research and Development Group (https://www.edrdg.org/), used under its licence, CC BY-SA 4.0 (https://www.edrdg.org/edrdg/licence.html). Built from the jamdict-data 1.5 package; only spellings and readings are kept, sorted by how common they are.
 
 Not affiliated with Nintendo or any game publisher.
+
+## Jiten
+`data/` holds levels, lengths and common words of some games, derived from [Jiten](https://jiten.moe) and shortened, under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Word meanings there come from JMdict (EDRDG licence).

@@ -17,11 +17,12 @@
 - Haiku invents kanji compounds from kana (real case: はかばね read as 墓骸 instead of 墓場 + ね). `js/dict.js` checks every word against JMdict; a failed check triggers one more request with dictionary candidates; words still failing get a red ?. "Read again" uses Sonnet 5.6.
 - Known games (`js/games.js`): the text is read from the player's own ROM in the browser, following the pointer the game keeps in memory, so no picture is sent and nothing is misread. Only the alphabet and addresses are stored in the repo, never text. Ranma: plain one-byte text at 0xA0000-0xAA800, FC new line, FD/FE new speech, FF end, F7 + 1 byte = hero's name, current address at RAM 0x502. Battles and menus are not covered yet and fall back to the picture.
 - Prepare the whole game: all speeches in batches of 10, saved as `<game>:script`; answers must contain exactly the game's text.
+- Jiten: its server refuses calls from our page (only a few listed sites) and forbids relaying or bulk copying, so `tools/jiten/fetch.mjs` reads a short chosen list, slowly, once, through the `Jiten levels` workflow (runs when `tools/jiten/games.json` changes, only fetches new games). Keep the list small (Jiten allows 50 games a day) and the credit visible (CC BY-SA 4.0). The score counts the kanji words among a game's 1,000 most used words. Ranma is not on Jiten: length and share of known words come from its own text, no invented level.
 - Look: dialogue-box logo (よ and ▼ in `icon.svg`) in Famicom colours: cream, burgundy, gold, black. Not close to Nintendo's own logos. WaniKani word colours: known (Guru+) = plain and no furigana (setting `rubyKnown`), learning (Apprentice) = gold line, new = dotted burgundy line.
 - Model: Claude Haiku 5.5, one request per text box (reading and translation together).
 
 ## Order of work
-1. Browser version (done) 2. Ranma's exact text from the player's own file (done) 3. WaniKani colours and known-word score (done), Jiten level (credit Jiten, CC BY-SA 4.0; look games up one at a time) 4. APK, then offline mode (ML Kit, JMdict, learned fonts) 5. GBA 6. PS1, starting with ぼくのなつやすみ 7. Companion mode 8. Later: flashcards, shared directory of levels.
+1. Browser version (done) 2. Ranma's exact text from the player's own file (done) 3. WaniKani colours and known-word score (done), Jiten level (done) 4. APK, then offline mode (ML Kit, JMdict, learned fonts) 5. GBA 6. PS1, starting with ぼくのなつやすみ 7. Companion mode 8. Later: flashcards, shared directory of levels.
 
 - GBA targets: MOTHER 1+2, then MOTHER 3. MOTHER (Famicom) and MOTHER 2 (Super Famicom) can already be tried with the current emulators. Check: mostly-kana text, and どせいさん's handwriting-style font.
 - PS1 needs: different default shortcuts (PS1 games use L2/R2; try L3/R3), disc images not loaded whole into memory, text detection for see-through and coloured boxes, the owner's own BIOS file for some games.
@@ -32,5 +33,5 @@
 - For every published change, raise the version in both `version.txt` and `VERSION` in `js/app.js` (a test compares them). Open pages then offer an update button, because browsers keep old files for a while.
 
 ## Structure
-- `js/core.js` emulator layer (libretro cores in `cores/`), `js/detect.js` finds finished text boxes, `js/translate.js` the Claude request and furigana, `js/dict.js` word check, `js/games.js` exact text of known games, `js/wanikani.js` read-only progress sync, `js/store.js` browser storage, `js/app.js` everything on screen.
+- `js/core.js` emulator layer (libretro cores in `cores/`), `js/detect.js` finds finished text boxes, `js/translate.js` the Claude request and furigana, `js/dict.js` word check, `js/games.js` exact text of known games, `js/wanikani.js` read-only progress sync, `js/jiten.js` levels and common words of known games (`data/`), `js/store.js` browser storage, `js/app.js` everything on screen.
 - `tools/demo/` builds the demo game; `tests/` has a core test and a browser test with a fake Claude answer.
