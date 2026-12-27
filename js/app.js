@@ -7,7 +7,7 @@ import * as wk from './wanikani.js';
 import * as jiten from './jiten.js';
 import * as db from './store.js';
 
-const VERSION = '2026-12-27.5'; // keep the same as version.txt
+const VERSION = '2026-12-27.6'; // keep the same as version.txt
 const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null && k !== false)); return n; };
 const set = db.loadSettings();
@@ -15,6 +15,7 @@ const stage = $('#stage'), panel = $('#panel'), overlay = $('#overlay'), canvas 
 let script = null, ready = new Map(), readyDirty = false; // exact text of a known game, and its prepared help by address
 let game = null, core = null, pack = null, watcher = null, past = [], words = new Map();
 const view = { open: false, i: -1, step: 0, sel: 0, error: '', live: true };
+const app = globalThis.YomikomiApp; // only inside the Android app
 const thor = () => set.device === 'thor';
 const paused = () => overlay.classList.contains('on') || (view.open && (!thor() || set.thorPause || !view.live));
 
@@ -59,13 +60,13 @@ function pushAudio(src) {
 }
 
 /* ---------- running a game ---------- */
-let last = 0, owed = 0;
+let last = 0, owed = 0; const speed = { ms: 0 };
 function loop(t) {
   requestAnimationFrame(loop);
   readPads();
   if (!core || paused()) { last = t; owed = 0; return; }
   owed = Math.min(owed + (t - last) * core.fps / 1000, 4); last = t;
-  let ran = false; while (owed >= 1) { core.run(); owed--; ran = true; if (core.frame % 4 === 0 && core.rgba) follow(), watcher.look(core.rgba, core.width, core.height); }
+  let ran = false; while (owed >= 1) { const t0 = performance.now(); core.run(); speed.ms += (performance.now() - t0 - speed.ms) * 0.02; owed--; ran = true; if (core.frame % 4 === 0 && core.rgba) follow(), watcher.look(core.rgba, core.width, core.height); }
   if (ran && core.rgba && !(view.open && !view.live)) draw(core.rgba, core.width, core.height);
 }
 // Choosing a game opens its page; nothing runs until Play.
@@ -99,7 +100,7 @@ async function keepSave() {
   if (!core || !game) return; const s = core.getSave(); if (!s) return;
   const h = await db.hash(s); if (h === lastSave) return; lastSave = h; await db.put('saves', s, game.id + ':sram');
 }
-setInterval(keepSave, 5000); addEventListener('visibilitychange', () => { if (document.hidden) { keepSave(); releaseAll(); } });
+setInterval(keepSave, 5000); addEventListener('visibilitychange', () => { if (document.hidden) { keepSave(); releaseAll(); ac?.suspend(); } else ac?.resume(); });
 
 /* ---------- dialogue history ---------- */
 // Known game: a new speech is noted as soon as the game starts writing it, with its exact text.
@@ -278,7 +279,7 @@ async function home() {
   main = 'home'; await jiten.load().catch(() => {});
   const games = (await db.all('games')).filter((g) => g.bytes).sort((a, b) => b.used - a.used);
   showPage([el('img', { className: 'logo', src: 'icon.svg', alt: '' }), el('div', { className: 'mark', textContent: '読み込み' }), el('p', { textContent: 'Play old games. Learn Japanese.' }),
-    row('Open a game', () => $('#file').click(), 'NES or SNES, also inside a .zip', 'main'), row('Try the demo', demo, 'No game or API key needed'),
+    row('Open a game', () => pickFile('file'), 'NES or SNES, also inside a .zip', 'main'), row('Try the demo', demo, 'No game or API key needed'),
     ...games.slice(0, 6).map((g) => row(g.name, () => choose(g.name + (g.system === 'nes' ? '.nes' : '.sfc'), g.bytes), [g.system.toUpperCase(), levelOf(jiten.match(g.name, g.system))].filter(Boolean).join(', '))), row('Find a game', () => findPage(), 'Levels, and how many of the words you know'), row('Saved words', wordsPage), row('Settings', settingsPage), row('Backup', backupPage)], core ? closeOverlay : null);
   $('.page').classList.add('home');
 }
@@ -416,7 +417,7 @@ function wanikaniPage() {
   const i = wk.info(), t = el('input', { type: 'password', autocomplete: 'off', value: set.wkToken, placeholder: 'Paste your token', ariaLabel: 'WaniKani API token' }), msg = el('p', { className: 'tr' });
   const go = row(i ? 'Sync now' : 'Connect', async () => { set.wkToken = t.value.trim(); keep(); if (!set.wkToken) { msg.textContent = 'Paste your token first.'; return; } if (go.dataset.on) return; go.dataset.on = '1'; msg.className = 'tr'; try { await wk.sync(set.wkToken, (m) => { msg.textContent = m; }); if (go.isConnected) wanikaniPage(); toast('WaniKani is up to date'); } catch (e) { delete go.dataset.on; msg.className = 'err'; msg.textContent = e.message; } }, i ? `Last synced ${ago(i.at)}` : '', 'main');
   showPage([el('h1', { textContent: 'WaniKani' }), i ? el('p', { className: 'tr', textContent: `${i.user}, level ${i.level}. ${i.known} words known, ${i.learning} being learned.` }) : el('p', { className: 'tr', textContent: 'Create a token on wanikani.com under Settings, API Tokens. Leave every permission unticked: Yomikomi only reads.' }),
-    i ? null : el('div', { className: 'set col' }, 'API token', el('small', { textContent: 'Kept in this browser and sent only to WaniKani.' }), t), msg, go,
+    i ? null : el('div', { className: 'set col' }, 'API token', el('small', { textContent: 'Kept on this device and sent only to WaniKani.' }), t), msg, go,
     el('p', { className: 'jp', lang: 'ja' }, el('span', { className: 'w known', textContent: '知る' }), ' ', el('span', { className: 'w learning', textContent: '習う' }), ' ', el('span', { className: 'w new', textContent: '新しい' })), el('p', { className: 'tr', textContent: 'Plain: known (Guru and above). Gold: learning (Apprentice). Burgundy: not learned yet.' }),
     choice('Furigana on known words', 'rubyKnown', YN), i ? row('Disconnect', () => { wk.forget(); set.wkToken = ''; keep(); wanikaniPage(); }) : null, row('Back', settingsPage)].filter(Boolean), settingsPage);
 }
@@ -426,11 +427,11 @@ function settingsPage() {
   showPage([el('h1', { textContent: 'Settings' }), row('Back', goBack),
     row('WaniKani', wanikaniPage, wk.on() ? `Synced ${ago(wk.info().at)}` : 'Colour the words you know'),
     choice('Translate into', 'lang', [['en', 'English'], ['fr', 'French'], ['both', 'Both']]),
-    el('div', { className: 'set col' }, 'Claude API key', el('small', { textContent: 'Kept in this browser and sent only to Claude.' }), key),
+    el('div', { className: 'set col' }, 'Claude API key', el('small', { textContent: 'Kept on this device and sent only to Claude.' }), key),
     choice('Prepare help while I play', 'ahead', [['auto', 'When I use it often'], ['always', 'Always'], ['off', 'Never']], 'Faster, but also pays for text you skip'),
     choice('Model', 'model', [['claude-haiku-5-5', 'Haiku 5.5 (fast)'], ['claude-sonnet-5-6', 'Sonnet 5.6 (stronger)']], 'Sonnet costs much more per screen'),
     choice('Panel position', 'panel', [['bottom', 'Bottom'], ['top', 'Top'], ['auto', 'Away from the text']], 'Retroid screen'), choice('Panel side', 'side', [['right', 'Right'], ['left', 'Left']], 'Phone sideways'),
-    choice('Pause while reading on two screens', 'thorPause', YN), choice('Button hints', 'hints', YN), choice('Large text', 'big', YN), el('div', { className: 'set' }, 'Volume', vol), row('Change keys', () => keysDialog()), row('Backup', backupPage, 'Save or restore your progress and words'), el('p', { className: 'when', textContent: `Version ${VERSION}` })], goBack);
+    choice('Pause while reading on two screens', 'thorPause', YN), choice('Swap A with B, X with Y', 'swap', YN, 'For controllers with the other layout'), choice('Button hints', 'hints', YN), choice('Large text', 'big', YN), el('div', { className: 'set' }, 'Volume', vol), app ? null : row('Change keys', () => keysDialog()), row('Backup', backupPage, 'Save or restore your progress and words'), el('p', { className: 'when', textContent: `Version ${VERSION}${speed.ms ? `. The game takes ${speed.ms.toFixed(1)} ms per frame; under 16 is full speed.` : ''}` })].filter(Boolean), goBack);
 }
 function wordsPage() {
   const list = [...words.values()].sort((a, b) => b.t - a.t), g = langs();
@@ -440,16 +441,18 @@ function wordsPage() {
 const many = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`, amounts = (w, g, h) => `${many(w, 'word')}, saves for ${many(g, 'game')}, ${many(h, 'dialogue')}`;
 async function backupPage() {
   await keepSave(); const c = await db.count();
-  showPage([el('h1', { textContent: 'Backup' }), row('Export a backup', exportBackup, amounts(c.words, c.games, c.history), 'main'), row('Restore a backup', () => $('#restore').click(), 'Choose a .yomikomi file'), row('Back', goBack),
+  showPage([el('h1', { textContent: 'Backup' }), row('Export a backup', exportBackup, amounts(c.words, c.games, c.history), 'main'), row('Restore a backup', () => pickFile('restore'), 'Choose a .yomikomi file'), row('Back', goBack),
     el('p', { className: 'tr', textContent: 'Includes saves, save states, words, dialogue with translations, notes and settings. Your games, API key and WaniKani token are left out: open the same game file again after restoring and your saves will be there.' })], goBack);
 }
 async function exportBackup() {
   try {
-    const a = el('a', { href: URL.createObjectURL(await db.exportAll(set)), download: `yomikomi-${new Date().toLocaleDateString('sv')}.yomikomi` }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); toast('Backup exported');
+    const file = await db.exportAll(set), name = `yomikomi-${new Date().toLocaleDateString('sv')}.yomikomi`;
+    if (app) { const f = new FileReader(); f.onload = () => app.save(name, f.result.slice(f.result.indexOf(',') + 1)); f.readAsDataURL(file); return; }
+    const a = el('a', { href: URL.createObjectURL(file), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); toast('Backup exported');
   } catch (e) { console.error(e); toast('The backup could not be made.'); }
 }
-$('#restore').onchange = async (ev) => {
-  const f = ev.target.files[0]; ev.target.value = ''; if (!f) return;
+$('#restore').onchange = (ev) => { const f = ev.target.files[0]; ev.target.value = ''; if (f) restoreFile(f); };
+async function restoreFile(f) {
   let b; try { b = await db.readBackup(f); } catch (e) { return toast(e.message); }
   const n = new Set(b.saves.map(([k]) => k.split(':')[0])).size;
   showPage([el('h1', { textContent: 'Restore this backup?' }), el('p', { className: 'tr', textContent: `Made ${new Date(b.made).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}: ${amounts(b.words.length, n, b.history.length)}. Saves here for the same games will be replaced. Your words are kept and added to.` }),
@@ -458,7 +461,7 @@ $('#restore').onchange = async (ev) => {
       try { await db.restore(b); } catch (e) { console.error(e); toast('The backup could not be restored.'); return home(); }
       const { apiKey, wkToken, device } = set; Object.assign(set, b.settings, { apiKey, wkToken, device }); keep(); words = new Map((await db.all('words')).map((w) => [w.id, w])); ctx.clearRect(0, 0, canvas.width, canvas.height); render(); await home(); toast('Backup restored');
     })], backupPage);
-};
+}
 const KEYS = [['step', 'Read, step by step (R2)'], ['full', 'Show everything (L2)'], ['older', 'Earlier dialogue'], ['newer', 'Later dialogue'], ['review', 'Review the scene (L3)'], ['menu', 'Menu'], ['a', 'A'], ['b', 'B'], ['x', 'X'], ['y', 'Y'], ['l', 'L'], ['r', 'R'], ['start', 'Start'], ['select', 'Select'], ['up', 'Up'], ['down', 'Down'], ['left', 'Left'], ['right', 'Right']];
 let binding = null;
 function keysDialog() {
@@ -473,17 +476,21 @@ function sync() { if (core) for (const [n, id] of Object.entries(BTN)) core.butt
 // buttons used to close a page must be let go before the game sees them
 const block = new Set();
 function releaseAll() { for (const s of Object.values(held)) for (const b of s) block.add(b); sync(); }
+// lists and sliders cannot be opened by a controller, so A and left/right change them in place
+function nudge(v, d) { if (v.type === 'range') { v.value = +v.value + d * v.step; v.dispatchEvent(new Event('input')); } else { v.selectedIndex = (v.selectedIndex + d + v.options.length) % v.options.length; v.dispatchEvent(new Event('change')); } }
+function choose1(v) { if (v?.tagName === 'SELECT') nudge(v, 1); else if (app && /INPUT|TEXTAREA/.test(v?.tagName)) app.keyboard(); else if (app && v?.target === '_blank') app.open(v.href); else v?.click?.(); }
 function act(b) { // one press
   if (b === 'review') { if (core && !overlay.classList.contains('on')) { if (view.open) close(); reviewPage(); } return; }
-  if (b === 'menu') { if (overlay.classList.contains('on')) backTo?.(); else menu(); return; }
+  if (b === 'menu') { if (overlay.classList.contains('on')) { if (backTo) backTo(); else app?.leave(); } else menu(); return; }
   if (overlay.classList.contains('on')) {
-    const f = [...overlay.querySelectorAll('button:not(:disabled),select,input,textarea')], i = f.indexOf(document.activeElement);
-    if (b === 'down' || b === 'right') f[Math.min(f.length - 1, i + 1)]?.focus(); else if (b === 'up' || b === 'left') f[Math.max(0, i - 1)]?.focus(); else if (b === 'a') document.activeElement?.click?.(); else if (b === 'b') backTo?.(); return;
+    const f = [...overlay.querySelectorAll('button:not(:disabled),select,input,textarea,a.row')], i = f.indexOf(document.activeElement);
+    const v = document.activeElement; if (/left|right/.test(b) && (v?.tagName === 'SELECT' || v?.type === 'range')) return nudge(v, b === 'right' ? 1 : -1);
+    if (b === 'down' || b === 'right') f[Math.min(f.length - 1, i + 1)]?.focus(); else if (b === 'up' || b === 'left') f[Math.max(0, i - 1)]?.focus(); else if (b === 'a') choose1(document.activeElement); else if (b === 'b') backTo?.(); return;
   }
   if (b === 'step' || b === 'full') return help(b); if (b === 'older') return browse(-1); if (b === 'newer') return browse(1);
   if (view.open && paused()) {
     const n = learnable().length, sc = $('#scroll');
-    if (b === 'b') close(); else if (b === 'a') { if (view.step < 2) help('step'); else saveWord(); } else if (b === 'right' || b === 'left') { if (view.step >= 2 && n) { view.sel = (view.sel + (b === 'right' ? 1 : n - 1)) % n; render(); } } else if (b === 'down') sc?.scrollBy(0, 48); else if (b === 'up') sc?.scrollBy(0, -48);
+    if (b === 'b') close(); else if (b === 'a') { if (view.error === 'key') { close(); settingsPage(); } else if (view.error) fetchHelp(); else if (view.step < 2) help('step'); else saveWord(); } else if (b === 'right' || b === 'left') { if (view.step >= 2 && n) { view.sel = (view.sel + (b === 'right' ? 1 : n - 1)) % n; render(); } } else if (b === 'down') sc?.scrollBy(0, 48); else if (b === 'up') sc?.scrollBy(0, -48);
   }
 }
 function press(src, b) { if (held[src].has(b)) return; const was = paused(); held[src].add(b); if (was) block.add(b); act(b); sync(); }
@@ -501,14 +508,28 @@ addEventListener('keyup', (e) => { const b = actionOf(e.code); if (b) release('k
 addEventListener('blur', () => { for (const s of Object.values(held)) s.clear(); block.clear(); sync(); });
 const PAD = { 0: 'b', 1: 'a', 2: 'y', 3: 'x', 4: 'l', 5: 'r', 8: 'select', 9: 'start', 12: 'up', 13: 'down', 14: 'left', 15: 'right', 16: 'menu', 11: 'menu', 10: 'review' };
 function readPads() {
-  const now = new Set();
-  for (const p of navigator.getGamepads?.() || []) if (p) {
-    p.buttons.forEach((x, i) => { if (x.pressed || x.value > 0.5) { if (i === set.pad.step) now.add('step'); else if (i === set.pad.full) now.add('full'); else if (PAD[i]) now.add(PAD[i]); } });
-    const [lx = 0, ly = 0, , ry = 0] = p.axes; if (lx < -0.5) now.add('left'); if (lx > 0.5) now.add('right'); if (ly < -0.5) now.add('up'); if (ly > 0.5) now.add('down'); if (ry < -0.6) now.add('older'); if (ry > 0.6) now.add('newer');
+  if (!app) {
+    const now = new Set();
+    for (const p of navigator.getGamepads?.() || []) if (p) {
+      p.buttons.forEach((x, i) => { if (x.pressed || x.value > 0.5) { if (i === set.pad.step) now.add('step'); else if (i === set.pad.full) now.add('full'); else if (PAD[i]) now.add(PAD[i]); } });
+      const [lx = 0, ly = 0, , ry = 0] = p.axes; if (lx < -0.5) now.add('left'); if (lx > 0.5) now.add('right'); if (ly < -0.5) now.add('up'); if (ly > 0.5) now.add('down'); if (ry < -0.6) now.add('older'); if (ry > 0.6) now.add('newer');
+    }
+    usePad(now);
   }
+  const d = paused() && ['up', 'down'].find((x) => held.pad.has(x)); // holding a direction keeps moving through a page
+  if (!d) again = 0; else if (!again) again = performance.now() + 380; else if (performance.now() > again) { again = performance.now() + 80; act(d); }
+}
+let again = 0; const SWAP = { a: 'b', b: 'a', x: 'y', y: 'x' };
+function usePad(now) {
+  if (set.swap) now = new Set([...now].map((b) => SWAP[b] || b));
   if (now.size && !padSeen) { padSeen = true; render(); }
   for (const b of [...held.pad]) if (!now.has(b)) release('pad', b); for (const b of now) press('pad', b);
 }
+// called by the Android app
+const APP = { r2: 'step', l2: 'full', l3: 'review', r3: 'menu' };
+globalThis.yomiPad = (list) => { if (list) sound(); usePad(new Set(list.split(',').filter(Boolean).map((b) => APP[b] || b))); };
+globalThis.yomiPicked = async (what, name) => { try { const f = new File([await (await fetch('picked?' + Date.now())).blob()], name); await (what === 'restore' ? restoreFile : openFile)(f); } catch (e) { console.error(e); toast('This file could not be read.'); } };
+globalThis.yomiSaved = (ok) => toast(ok ? 'Backup exported' : 'The backup could not be saved.');
 for (const b of document.querySelectorAll('#touch button')) {
   const n = b.dataset.b || b.dataset.do;
   b.onpointerdown = (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); b.classList.add('down'); sound(); press('touch', n); }; b.onpointerup = b.onpointercancel = () => { b.classList.remove('down'); release('touch', n); };
@@ -517,6 +538,7 @@ for (const b of document.querySelectorAll('#touch button')) {
 /* ---------- updates: browsers may keep old files for a while after a new version is published ---------- */
 let checked = 0;
 async function checkUpdate() {
+  if (app) return;
   if (Date.now() - checked < 6e4) return; checked = Date.now();
   try { const r = await fetch('version.txt', { cache: 'no-store' }); if (!r.ok) return; const v = (await r.text()).trim(); if (v && v !== VERSION) { const b = $('#update'); b.hidden = false; b.onclick = update; } } catch { /* offline */ }
 }
@@ -527,14 +549,18 @@ async function update() {
 }
 
 /* ---------- page around the preview ---------- */
-function fit() { const f = $('#frame'), d = $('#desk'); f.style.zoom = 1; const k = Math.min((d.clientWidth - 32) / f.offsetWidth, (innerHeight - $('#bar').offsetHeight - 32) / f.offsetHeight); f.style.zoom = Math.max(0.4, Math.min(k, 2.6)); }
+function fit() { if (app) return fill(); const f = $('#frame'), d = $('#desk'); f.style.zoom = 1; const k = Math.min((d.clientWidth - 32) / f.offsetWidth, (innerHeight - $('#bar').offsetHeight - 32) / f.offsetHeight); f.style.zoom = Math.max(0.4, Math.min(k, 2.6)); }
+// in the app the page is the whole screen, laid out for its shape
+function fill() { const w = screen.width, h = screen.height, d = w < h ? 'portrait' : w / h < 1.55 ? 'rp2s' : 'landscape'; if (set.device !== d) { set.device = d; render(); } const f = $('#frame'); f.style.zoom = 1; f.style.zoom = Math.min(w / f.offsetWidth, h / f.offsetHeight); }
+if (app) document.body.classList.add('app');
 $('#device').onchange = (e) => { set.device = e.target.value; keep(); e.target.blur(); render(); fit(); };
 $('#keysBtn').onclick = () => keysDialog(); addEventListener('resize', fit);
 $('#file').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) openFile(f); };
+const pickFile = (id) => (app ? app.pick(id) : $('#' + id).click());
 async function openFile(f) { await sound(); try { const r = await db.readRom(f); await choose(r.name, r.bytes); } catch (e) { toast(e.message); } }
 addEventListener('dragover', (e) => e.preventDefault()); addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) openFile(f); });
 
 for (const w of await db.all('words')) words.set(w.id, w);
 checkUpdate(); addEventListener('focus', checkUpdate);
 navigator.storage?.persist?.(); dict.load().then(render); wk.restore(); if (set.wkToken && wk.on() && Date.now() - wk.info().at > 36e5) wk.sync(set.wkToken).then(render, () => {}); spent(); render(); fit(); requestAnimationFrame(loop); home();
-globalThis.yomi = { get core() { return core; }, get past() { return past; }, view, set };
+globalThis.yomi = { get core() { return core; }, get past() { return past; }, view, set, speed };

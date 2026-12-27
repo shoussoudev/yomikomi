@@ -7,3 +7,8 @@ node_modules/
 !demo/yomi.sfc
 !tests/test.nes
 __pycache__/
+/android/.gradle/
+/android/build/
+/android/app/build/
+*.apk
+*.aab

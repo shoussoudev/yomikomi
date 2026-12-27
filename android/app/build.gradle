@@ -1,0 +1,20 @@
+plugins { id 'com.android.application' }
+def web = rootProject.file('..')
+def ver = new File(web, 'version.txt').text.trim() // 2026-12-27.5
+def n = ver.tokenize('-.')*.toInteger()
+// The app is the web page itself, copied in. ".gz" is renamed because the Android tools unpack such files.
+def copyWeb = tasks.register('copyWeb', Sync) {
+    from(web) { include 'index.html', 'icon.svg', 'version.txt', 'NOTICE.md', 'css/**', 'js/**', 'cores/**', 'data/**', 'demo/**', 'dict/**', 'fonts/**'; rename { it.endsWith('.gz') ? it + '.bin' : it } }
+    into layout.buildDirectory.dir('web/www')
+}
+android {
+    namespace 'dev.shoussou.yomikomi'
+    compileSdk 35
+    defaultConfig { applicationId 'dev.shoussou.yomikomi'; minSdk 26; targetSdk 34; versionName ver; versionCode ((n[0] - 2026) * 1000000 + n[1] * 10000 + n[2] * 100 + n[3]) }
+    sourceSets.main.assets.srcDirs = [layout.buildDirectory.dir('web').get().asFile]
+    signingConfigs { test { storeFile rootProject.file('test.jks'); storePassword 'yomikomi'; keyAlias 'test'; keyPassword 'yomikomi' } }
+    buildTypes { release { signingConfig signingConfigs.test; minifyEnabled false } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    lint { checkReleaseBuilds false }
+}
+tasks.named('preBuild') { dependsOn copyWeb }
