@@ -3,11 +3,26 @@ import { createRequire } from 'node:module'; import fs from 'node:fs'; import as
 const { chromium } = createRequire(process.env.PW || import.meta.url)('playwright');
 const out = process.env.SHOTS || '/tmp', b = await chromium.launch({ executablePath: process.env.CHROME, args: ['--autoplay-policy=no-user-gesture-required'] });
 const pg = await b.newPage({ viewport: { width: 1180, height: 860 } }); const errs = [];
-pg.on('pageerror', (e) => errs.push(e.message)); pg.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
-let sent = [];
-await pg.route('https://api.anthropic.com/**', async (r) => { const body = r.request().postDataJSON(); sent.push(body); await new Promise((k) => setTimeout(k, 300));
-  if (r.request().headers()['x-api-key'] === 'bad') return r.fulfill({ status: 401, json: { error: { message: 'x' } }, headers: { 'access-control-allow-origin': '*' } });
-  const h = JSON.parse(fs.readFileSync('demo/help.json'))[1]; r.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ lines: h.lines }) }], usage: { input_tokens: 1500, output_tokens: 500 } } }); });
+pg.on('pageerror', (e) => { errs.push(e.message); console.log('PAGE', e.stack); }); pg.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
+// Fake Claude: streams the answer over about 1.2 seconds.
+const line = JSON.parse(fs.readFileSync('demo/help.json'))[1].lines[0];
+const init = (line) => {
+  window.sent = []; const real = window.fetch;
+  window.fetch = async (u, o) => {
+    if (!String(u).startsWith('https://api.anthropic.com')) return real(u, o);
+    const body = JSON.parse(o.body); window.sent.push(body);
+    if (o.headers['x-api-key'] === 'bad') return new Response('{"error":{"message":"x"}}', { status: 401 });
+    const g = ['en', 'fr'].filter((l) => body.output_config.format.schema.properties.lines.items.properties[l]);
+    const text = JSON.stringify({ lines: [{ speaker: '', text: line.text, words: line.words.map((w) => (w.c ? [w.t, w.k, w.r, w.d, ...g.map((l) => w[l])].join('|') : w.t)), ...Object.fromEntries(g.map((l) => [l, line[l]])), note: '' }] });
+    const ev = (d) => `event: ${d.type}\ndata: ${JSON.stringify(d)}\n\n`, enc = new TextEncoder(), wait = (ms) => new Promise((k) => setTimeout(k, ms));
+    return new Response(new ReadableStream({ async start(c) {
+      c.enqueue(enc.encode(ev({ type: 'message_start', message: { usage: { input_tokens: 1500, output_tokens: 1 } } }))); await wait(200);
+      for (let i = 0; i < 20; i++) { const n = Math.ceil(text.length / 20), e = enc.encode(ev({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: text.slice(i * n, i * n + n) } })); c.enqueue(e.slice(0, 30)); c.enqueue(e.slice(30)); await wait(50); }
+      c.enqueue(enc.encode(ev({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 200 } }) + ev({ type: 'message_stop' }))); c.close();
+    } }));
+  };
+};
+await pg.addInitScript(init, line); const sent = () => pg.evaluate(() => window.sent.length);
 const shot = (n) => pg.screenshot({ path: `${out}/${n}.png` }), key = async (k, w = 120) => { await pg.keyboard.down(k); await pg.waitForTimeout(60); await pg.keyboard.up(k); await pg.waitForTimeout(w); };
 const text = () => pg.textContent('#panel');
 await pg.goto('http://localhost:8137/'); await pg.waitForSelector('.home'); await shot('1-home');
@@ -30,11 +45,27 @@ assert.equal(await pg.evaluate(() => yomi.core.ram()[0x10]), 4, 'state loads');
 await key('Escape', 300); await pg.click('text=Saved words'); await pg.waitForTimeout(200); await shot('11-words'); await key('Escape', 300); await pg.click('.row >> text=Settings'); await pg.waitForTimeout(200); await shot('12-settings'); await key('Escape'); await key('Escape');
 // a game without prepared help goes to Claude
 await pg.setInputFiles('#file', { name: 'mygame.sfc', mimeType: 'application/octet-stream', buffer: fs.readFileSync('demo/yomi.sfc') }); await pg.waitForTimeout(3500);
-await key('Space'); assert.match(await text(), /API key/); await shot('13-nokey'); assert.equal(sent.length, 0); await key('z');
+await key('Space'); assert.match(await text(), /API key/); await shot('13-nokey'); assert.equal(await sent(), 0); await key('z');
 await pg.evaluate(() => { yomi.set.apiKey = 'bad'; }); await key('Space', 700); assert.match(await text(), /did not accept/); await key('z');
-await pg.evaluate(() => { yomi.set.apiKey = 'good'; yomi.set.lang = 'fr'; }); await key('f'); await shot('14-loading'); await pg.waitForTimeout(600); assert.match(await text(), /Il y a une grotte/); assert(!/There is/.test(await text()));
-const n = sent.length; await key('z'); await key('f', 500); assert.equal(sent.length, n, 'second look is free'); await key('z');
-fs.writeFileSync(out + '/request.json', JSON.stringify(sent.at(-1)));
-await pg.setInputFiles('#file', { name: 'test.nes', mimeType: 'application/octet-stream', buffer: fs.readFileSync('tests/test.nes') }); await pg.waitForTimeout(1500); await key('Space', 700); await shot('15-nes'); assert.match(await text(), /村/);
+await pg.evaluate(() => { yomi.set.apiKey = 'good'; yomi.set.lang = 'fr'; }); await key('f', 0); await shot('14-loading');
+await pg.waitForFunction(() => /村/.test(document.querySelector('#panel').textContent), null, { timeout: 3000 }); assert(!/Il y a une grotte/.test(await text()), 'readings show before the translation'); await shot('14b-arriving');
+await pg.waitForTimeout(1500); assert.match(await text(), /Il y a une grotte/); assert(!/There is/.test(await text()));
+let n = await sent(); await key('z'); await key('f', 300); assert.equal(await sent(), n, 'second look is free'); await key('z');
+// the next text box is prepared without being asked for, and is there at once
+await key('x', 4200); assert.equal(await sent(), n + 1, 'prepared ahead'); await key('Space', 0); assert.match(await text(), /村/); await shot('16-ahead'); assert.equal(await sent(), n + 1); await key('z');
+await pg.evaluate(() => { yomi.set.ahead = 'off'; }); await key('x', 3500); assert.equal(await sent(), n + 1, 'off means off'); await pg.evaluate(() => { yomi.set.ahead = 'auto'; });
+fs.writeFileSync(out + '/request.json', JSON.stringify(await pg.evaluate(() => window.sent.at(-1))));
+// backup: export, wipe, restore
+await key('Escape', 300); await pg.click('text=Save 2'); await pg.waitForTimeout(300); await key('Escape', 300); await pg.click('.row >> text=Settings'); await pg.waitForTimeout(200); await pg.click('.row >> text=Backup'); await pg.waitForTimeout(400); await shot('17-backup');
+const [dl] = await Promise.all([pg.waitForEvent('download'), pg.click('text=Export a backup')]); assert.match(dl.suggestedFilename(), /^yomikomi-\d{4}-\d\d-\d\d\.yomikomi$/); await dl.saveAs(out + '/b.yomikomi');
+const zlib = await import('node:zlib'), raw = zlib.gunzipSync(fs.readFileSync(out + '/b.yomikomi')).toString(); assert(!/apiKey|"good"/.test(raw), 'no API key in the backup'); assert(!raw.includes('"bytes"'), 'no game in the backup');
+const other = await (await b.newContext({ viewport: { width: 1180, height: 860 } })).newPage(); other.on('pageerror', (e) => errs.push(e.message)); await other.goto('http://localhost:8137/'); await other.waitForSelector('.home');
+await other.setInputFiles('#restore', { name: 'x.yomikomi', mimeType: 'application/octet-stream', buffer: Buffer.from('nope') }); await other.waitForTimeout(200); assert.match(await other.textContent('#toast'), /not a Yomikomi backup/);
+await other.setInputFiles('#restore', out + '/b.yomikomi'); await other.waitForSelector('text=Restore this backup?'); await other.screenshot({ path: out + '/18-restore.png' }); await other.click('.row >> text=/^Restore$/'); await other.waitForTimeout(700); assert.match(await other.textContent('#toast'), /Backup restored/);
+assert(!/mygame/.test(await other.textContent('.home'))); await other.click('text=Saved words'); await other.waitForTimeout(200); assert.match(await other.textContent('.page'), /洞窟/);
+await other.setInputFiles('#file', { name: 'mygame.sfc', mimeType: 'application/octet-stream', buffer: fs.readFileSync('demo/yomi.sfc') }); await other.waitForTimeout(1200); assert((await other.evaluate(() => yomi.past.filter((e) => e.help).length)) > 0, 'dialogue came back');
+await other.keyboard.press('Escape'); await other.waitForTimeout(400); await other.click('text=Load 2'); await other.waitForTimeout(300); assert.equal(await other.evaluate(() => yomi.core.ram()[0x10]), 2, 'save state came back'); await other.close();
+await pg.evaluate(() => { yomi.set.lang = 'fr'; });
+await pg.setInputFiles('#file', { name: 'test.nes', mimeType: 'application/octet-stream', buffer: fs.readFileSync('tests/test.nes') }); await pg.waitForTimeout(1500); await key('Space', 1800); await shot('15-nes'); assert.match(await text(), /村/);
 await pg.reload(); await pg.waitForSelector('.home'); assert.match(await pg.textContent('.home'), /mygame/, 'games are remembered');
-await b.close(); const real = errs.filter((e) => !/401/.test(e)); assert.deepEqual(real, []); console.log('browser ok,', sent.length, 'fake requests');
+await b.close(); const real = errs.filter((e) => !/401/.test(e)); assert.deepEqual(real, []); console.log('browser ok');

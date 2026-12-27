@@ -10,7 +10,8 @@
 - Pilot: Retroid Pocket 2S (640x480, 4:3), game らんま1/2 朱猫団的秘宝. Second test game: something simple such as Dragon Quest.
 - R2 = step by step (furigana, words, translation). L2 = everything. Right stick = earlier dialogue. All can be changed.
 - Panel at the bottom by default; the picture slides up so the text box stays visible. Top or automatic in settings.
-- Dialogue is saved while playing and translated only when asked. English, French or both.
+- Dialogue is saved while playing. Help is prepared ahead while the player keeps using it (asked within the last 10 text boxes), because waiting at each line felt slow; settings: often / always / never. Answers are streamed and shown as they arrive. English, French or both.
+- Backups (`.yomikomi`, gzipped JSON) leave out games and the API key; the Android version should read the same file.
 - Model: Claude Haiku 5.5, one request per text box (reading and translation together).
 
 ## Order of work

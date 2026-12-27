@@ -8,7 +8,7 @@ const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.crea
 const set = db.loadSettings();
 const stage = $('#stage'), panel = $('#panel'), overlay = $('#overlay'), canvas = $('#game'), ctx = canvas.getContext('2d', { alpha: false });
 let game = null, core = null, pack = null, watcher = null, past = [], words = new Map();
-const view = { open: false, i: -1, step: 0, sel: 0, busy: null, error: '', live: true };
+const view = { open: false, i: -1, step: 0, sel: 0, error: '', live: true };
 const thor = () => set.device === 'thor';
 const paused = () => overlay.classList.contains('on') || (view.open && (!thor() || set.thorPause || !view.live));
 
@@ -18,10 +18,11 @@ const keep = () => db.saveSettings(set);
 function keyName(c) { return ({ Space: 'Space', Escape: 'Esc', BracketLeft: '[', BracketRight: ']', ShiftRight: 'Right Shift', ShiftLeft: 'Left Shift', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' })[c] || c.replace(/^(Key|Digit)/, ''); }
 let padSeen = false;
 const label = (a) => (padSeen ? ({ step: 'R2', full: 'L2', a: 'A', b: 'B', older: 'Right stick' })[a] : keyName(set.keys[a]));
-function spent(u) {
+function spent(u, ms) {
   const k = 'yomikomi:spent'; let s = { n: 0, usd: 0 }; try { s = JSON.parse(localStorage.getItem(k)) || s; } catch { /* none yet */ }
-  if (u) { s.n++; if (set.model.includes('haiku')) s.usd += (u.in * 0.1 + u.out * 0.5) / 1e6; else s.other = (s.other || 0) + 1; try { localStorage.setItem(k, JSON.stringify(s)); } catch { /* private window */ } }
-  $('#spent').textContent = s.n ? `${s.n} translated, about $${s.usd.toFixed(s.usd < 1 ? 3 : 2)}${s.other ? ` plus ${s.other} with Sonnet` : ''}` : '';
+  if (u) { s.n++; s.ms = [...(s.ms || []), Math.round(ms)].slice(-20); if (set.model.includes('haiku')) s.usd += (u.in * 0.1 + u.out * 0.5) / 1e6; else s.other = (s.other || 0) + 1; try { localStorage.setItem(k, JSON.stringify(s)); } catch { /* private window */ } }
+  const typical = s.ms?.length ? [...s.ms].sort((a, b) => a - b)[s.ms.length >> 1] : 0;
+  $('#spent').textContent = s.n ? `${typical ? `Claude takes ${(typical / 1000).toFixed(1)} s, ` : ''}${s.n} translated, about $${s.usd.toFixed(s.usd < 1 ? 3 : 2)}${s.other ? ` plus ${s.other} with Sonnet` : ''}` : '';
 }
 
 /* ---------- picture ---------- */
@@ -71,7 +72,7 @@ async function start(name, bytes, demo) {
     pack = demo ? { help: await (await fetch('demo/help.json')).json(), page: () => core.ram()[0x10] } : null;
     c.setSave(await db.get('saves', id + ':sram')); c.onAudio = pushAudio;
     core = c; past = await db.historyOf(id); view.open = false; view.i = past.length - 1;
-    watcher = new Watcher(remember); releaseAll(); closeOverlay(); render(); toast(game.name);
+    watcher = new Watcher((t, grew) => { remember(t, grew); prepare(past[past.length - 1]); }); for (const j of jobs.values()) j.ctl.abort(); sinceAsk = Infinity; lastSave = ''; releaseAll(); closeOverlay(); render(); toast(game.name);
   } catch (e) { console.error(e); toast(e.message || 'This game could not be started.'); }
 }
 const startNotes = (name) => (/ranma|らんま/i.test(name) ? 'Based on the manga Ranma ½. People: 乱馬 Ranma (rough, boyish speech), あかね Akane, 玄馬 Genma (Ranma\'s father, turns into a panda), 良牙 Ryoga, シャンプー Shampoo (speaks broken Japanese), ムース Mousse, コロン Cologne, 朱猫団 the Red Cat Gang. 闘気 is the energy used for special moves.' : '');
@@ -85,10 +86,10 @@ setInterval(keepSave, 5000); addEventListener('visibilitychange', () => { if (do
 /* ---------- dialogue history ---------- */
 function remember(t, grew) {
   const newest = past[past.length - 1];
-  if (grew && newest && (pack || !newest.help) && !(view.open && view.i === past.length - 1)) { past.pop(); db.del('history', newest.id); }
+  if (grew && newest && (pack || !newest.help) && !(view.open && view.i === past.length - 1)) { past.pop(); db.del('history', newest.id); jobs.get(newest.id)?.ctl.abort(); }
   const known = t.sig && past.findLast((e) => e.sig && compare(e, t) === 'same');
   const e = { id: `${game.id}:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`, game: game.id, t: Date.now(), w: t.w, h: t.h, top: t.top, bottom: t.bottom, sig: t.sig, shot: crop(core.rgba, t.w, t.h, 0, t.h, 1), help: known?.help || pack?.help[pack.page()] || null };
-  past.push(e); db.put('history', e);
+  past.push(e); db.put('history', e); sinceAsk++;
   while (past.length > 400) db.del('history', past.shift().id);
   if (thor()) { if (!view.open) view.i = past.length - 1; render(); }
 }
@@ -96,7 +97,7 @@ function captureNow() {
   if (!core?.rgba) return -1;
   const t = findText(core.rgba, core.width, core.height), n = past[past.length - 1];
   if (t && n?.sig && compare(n, t) === 'same') return past.length - 1;
-  if (t) { remember(t, watcher.last && compare(watcher.last, t) === 'more'); watcher.last = t; return past.length - 1; }
+  if (t) { sinceAsk = 0; remember(t, watcher.last && compare(watcher.last, t) === 'more'); watcher.last = t; return past.length - 1; }
   // nothing that looks like a text box: still let the player ask about the whole screen
   const w = core.width, h = core.height;
   remember({ w, h, top: 0, bottom: h, sig: null }, false); return past.length - 1;
@@ -107,7 +108,7 @@ const langs = () => (set.lang === 'both' ? ['en', 'fr'] : [set.lang]);
 const usable = (h) => h && langs().every((l) => h.langs.includes(l));
 const current = () => past[view.i];
 function help(action) {
-  if (!core || overlay.classList.contains('on')) return;
+  if (!core || overlay.classList.contains('on')) return; sinceAsk = 0;
   if (!view.open) {
     const i = captureNow(); if (i < 0) return;
     Object.assign(view, { open: true, live: true, i, step: action === 'full' ? 3 : 1, sel: 0, error: '' }); releaseAll(); node?.port.postMessage('clear');
@@ -124,18 +125,34 @@ function browse(d) {
   const i = Math.max(0, Math.min(past.length - 1, view.i + d)); if (i === view.i && d) { render(); return; }
   Object.assign(view, { i, live: i === past.length - 1, sel: 0, error: '', step: usable(past[i].help) ? view.step : 0 }); render();
 }
-async function fetchHelp() {
-  const e = current(); if (!e || usable(e.help) || view.busy === e.id) return;
-  if (!set.apiKey) { view.error = 'key'; render(); return; }
-  view.busy = e.id; view.error = ''; render();
+// Requests that are running, by history entry: { part, ctl }
+const jobs = new Map(); let quietUntil = 0, sinceAsk = Infinity;
+async function requestHelp(e, ahead) {
+  if (usable(e.help) || jobs.has(e.id)) return;
+  const job = { part: null, ctl: new AbortController(), error: '' }, g = game, t0 = performance.now(); jobs.set(e.id, job);
+  const shown = () => view.open && current() === e;
   try {
-    const at = past.indexOf(e), before = past.slice(Math.max(0, at - 3), at).filter((b) => e.t - b.t < 3e5).map((b) => (b.help ? { text: b.help.lines.map((l) => (l.speaker ? l.speaker + ': ' : '') + l.text).join(' ') } : null)).filter(Boolean);
+    const at = past.indexOf(e), before = past.slice(Math.max(0, at - 3), at).filter((b) => b.help && e.t - b.t < 3e5).map((b) => ({ text: b.help.lines.map((l) => (l.speaker ? l.speaker + ': ' : '') + l.text).join(' ') }));
     const im = new Image(); im.src = e.shot; await im.decode();
     const c = document.createElement('canvas'); c.width = e.w * 3; c.height = e.h * 3; const x = c.getContext('2d'); x.imageSmoothingEnabled = false; x.drawImage(im, 0, 0, c.width, c.height);
-    const h = await translate({ model: set.model, langs: langs(), image: c.toDataURL('image/png'), game: game.name, notes: game.notes, before }, set.apiKey);
-    spent(h.usage); e.help = h; await db.put('history', e);
-  } catch (err) { if (current() === e) view.error = err.message; }
-  finally { if (view.busy === e.id) view.busy = null; render(); }
+    const h = await translate({ model: set.model, langs: langs(), image: c.toDataURL('image/png'), game: g.name, notes: g.notes, before }, set.apiKey, (lines) => { job.part = lines; if (shown()) render(); }, job.ctl.signal);
+    spent(h.usage, performance.now() - t0); e.help = h; if (job.ctl.signal.aborted) return; await db.put('history', e);
+    for (const o of past.slice(-30)) if (o !== e && !usable(o.help) && o.sig && e.sig && compare(o, e) === 'same') { o.help = h; db.put('history', o); }
+  } catch (err) {
+    if (job.ctl.signal.aborted) return;
+    if (ahead) quietUntil = Date.now() + (err.status === 401 ? 36e5 : 6e4); // do not keep failing in the background
+    if (shown()) view.error = err.message;
+  } finally { jobs.delete(e.id); if (shown()) render(); }
+}
+function fetchHelp() {
+  const e = current(); if (!e || usable(e.help)) return; sinceAsk = 0;
+  if (!set.apiKey) { view.error = 'key'; render(); return; }
+  view.error = ''; requestHelp(e, false); render();
+}
+// Get help ready before it is asked for: always, or only while the player keeps using it.
+function prepare(e) {
+  if (!set.apiKey || !e.sig || usable(e.help) || Date.now() < quietUntil || jobs.size >= 3) return;
+  if (set.ahead === 'always' || (set.ahead === 'auto' && sinceAsk <= 10)) requestHelp(e, true);
 }
 const learnable = () => (current()?.help?.lines || []).flatMap((l) => l.words.filter((w) => w.c).map((w) => ({ w, l })));
 const wordId = (w) => w.d + '|' + w.r;
@@ -149,13 +166,13 @@ async function saveWord(i = view.sel) {
 }
 const kbd = (a, text, f) => el('button', { onclick: f }, el('kbd', { textContent: label(a) }), ' ' + text);
 function ruby(p, w, show) { for (const [t, r] of show ? furigana(w.k, w.r) : [[w.t, '']]) p.append(r ? el('ruby', {}, t, el('rt', { textContent: r })) : t); }
-function sentences(e) {
+function sentences(lines) {
   const out = []; let n = 0, who = '';
-  for (const l of e.help.lines) {
+  for (const l of lines) {
     const s = el('div', { className: 'sent' }), p = el('p', { className: 'jp', lang: 'ja' });
     if (l.speaker && l.speaker !== who) s.append(el('p', { className: 'who', lang: 'ja', textContent: l.speaker })); who = l.speaker;
-    for (const w of l.words) ruby(p, w, view.step > 0); s.append(p);
-    if (view.step >= 3) { langs().forEach((g, i) => s.append(el('p', { className: 'tr' + (i ? ' second' : ''), lang: g, textContent: l[g] }))); const note = set.lang === 'fr' && l.note_fr ? l.note_fr : l.note; if (note) s.append(el('p', { className: 'note', textContent: note })); }
+    for (const w of l.words) ruby(p, w, view.step > 0); if (!l.words.length) p.append(l.text); s.append(p);
+    if (view.step >= 3) { langs().forEach((g, i) => l[g] && s.append(el('p', { className: 'tr' + (i ? ' second' : ''), lang: g, textContent: l[g] }))); const note = set.lang === 'fr' && l.note_fr ? l.note_fr : l.note; if (note) s.append(el('p', { className: 'note', textContent: note })); }
     if (view.step >= 2) { const c = el('div', { className: 'chips' }); for (const w of l.words) if (w.c) { const i = n++; c.append(el('button', { className: 'chip' + (i === view.sel ? ' sel' : '') + (words.has(wordId(w)) ? ' saved' : ''), onclick: () => { if (view.sel === i) saveWord(i); else { view.sel = i; render(); } } }, el('span', { lang: 'ja', textContent: w.d }), ' ' + langs().map((g) => w[g]).join(' / '))); } s.append(c); }
     out.push(s);
   } return out;
@@ -174,13 +191,14 @@ function render() {
       foot.append(kbd('step', 'read', () => help('step')), kbd('full', 'show all', () => help('full')));
     } else if (e) {
       if (!view.live) sc.append(el('p', { className: 'when', textContent: `Earlier dialogue, ${view.i + 1} of ${past.length}` }));
-      if (view.busy === e.id) sc.append(el('div', { className: 'wait' }, el('i')), el('p', { className: 'tr', textContent: 'Reading the screen…' }));
+      const job = jobs.get(e.id);
+      if (job && !usable(e.help)) { if (job.part) sc.append(...sentences(job.part), el('div', { className: 'more' })); else sc.append(el('div', { className: 'wait' }, el('i')), el('p', { className: 'tr', textContent: 'Reading the screen…' })); }
       else if (view.error === 'key') sc.append(el('p', { className: 'err', textContent: 'Add your Claude API key to translate this game.' }), el('button', { className: 'row', textContent: 'Open settings', onclick: () => { close(); settingsPage(); } }));
       else if (view.error) sc.append(el('p', { className: 'err', textContent: view.error }), el('button', { className: 'row', textContent: 'Try again', onclick: fetchHelp }));
-      else if (usable(e.help)) { if (e.help.lines.length) sc.append(...sentences(e)); else sc.append(el('p', { className: 'tr', textContent: 'No Japanese text found on this screen.' })); }
+      else if (usable(e.help)) { if (e.help.lines.length) sc.append(...sentences(e.help.lines)); else sc.append(el('p', { className: 'tr', textContent: 'No Japanese text found on this screen.' })); }
       else sc.append(el('p', { className: 'tr', textContent: 'Not translated yet.' }));
-      const next = !usable(e.help) ? 'translate' : ['furigana', 'words', 'translation', ''][view.step];
-      if (next && view.busy !== e.id) foot.append(kbd('step', next, () => help('step')));
+      const next = !usable(e.help) && !job ? 'translate' : ['furigana', 'words', 'translation', ''][view.step];
+      if (next && !(job && !job.part)) foot.append(kbd('step', next, () => help('step')));
       if (view.step === 3 && past.length > 1) foot.append(kbd('older', 'earlier', () => browse(-1)));
       foot.append(view.step >= 2 && learnable().length ? kbd('a', words.has(wordId(learnable()[view.sel]?.w || {})) ? 'remove word' : 'save word', () => saveWord()) : kbd('older', 'earlier', () => browse(-1)), kbd('b', 'back to game', close));
     }
@@ -203,10 +221,10 @@ function closeOverlay() { overlay.classList.remove('on'); overlay.replaceChildre
 const row = (t, f, sub, cls = '') => el('button', { className: 'row ' + cls, onclick: f }, t, sub ? el('small', { textContent: sub }) : null);
 const goBack = () => (core ? menu : home)();
 async function home() {
-  const games = (await db.all('games')).sort((a, b) => b.used - a.used);
+  const games = (await db.all('games')).filter((g) => g.bytes).sort((a, b) => b.used - a.used);
   showPage([el('div', { className: 'mark', textContent: '読み込み' }), el('div', { className: 'load' }, el('i')), el('p', { textContent: 'Play old games. Learn Japanese.' }),
     row('Open a game', () => $('#file').click(), 'NES or SNES, also inside a .zip', 'main'), row('Try the demo', demo, 'No game or API key needed'),
-    ...games.slice(0, 6).map((g) => row(g.name, () => start(g.name + (g.system === 'nes' ? '.nes' : '.sfc'), g.bytes), g.system.toUpperCase())), row('Saved words', wordsPage), row('Settings', settingsPage)], core ? closeOverlay : null);
+    ...games.slice(0, 6).map((g) => row(g.name, () => start(g.name + (g.system === 'nes' ? '.nes' : '.sfc'), g.bytes), g.system.toUpperCase())), row('Saved words', wordsPage), row('Settings', settingsPage), row('Backup', backupPage)], core ? closeOverlay : null);
   $('.page').classList.add('home');
 }
 async function demo() { await sound(); start('yomi.sfc', new Uint8Array(await (await fetch('demo/yomi.sfc')).arrayBuffer()), true); }
@@ -231,15 +249,38 @@ function settingsPage() {
   showPage([el('h1', { textContent: 'Settings' }), row('Back', goBack),
     choice('Translate into', 'lang', [['en', 'English'], ['fr', 'French'], ['both', 'Both']]),
     el('div', { className: 'set col' }, 'Claude API key', el('small', { textContent: 'Kept in this browser and sent only to Claude.' }), key),
+    choice('Prepare help while I play', 'ahead', [['auto', 'When I use it often'], ['always', 'Always'], ['off', 'Never']], 'Faster, but also pays for text you skip'),
     choice('Model', 'model', [['claude-haiku-5-5', 'Haiku 5.5 (fast)'], ['claude-sonnet-5-6', 'Sonnet 5.6 (stronger)']], 'Sonnet costs much more per screen'),
     choice('Panel position', 'panel', [['bottom', 'Bottom'], ['top', 'Top'], ['auto', 'Away from the text']], 'Retroid screen'), choice('Panel side', 'side', [['right', 'Right'], ['left', 'Left']], 'Phone sideways'),
-    choice('Pause while reading on two screens', 'thorPause', YN), choice('Button hints', 'hints', YN), choice('Large text', 'big', YN), el('div', { className: 'set' }, 'Volume', vol), row('Change keys', () => keysDialog())], goBack);
+    choice('Pause while reading on two screens', 'thorPause', YN), choice('Button hints', 'hints', YN), choice('Large text', 'big', YN), el('div', { className: 'set' }, 'Volume', vol), row('Change keys', () => keysDialog()), row('Backup', backupPage, 'Save or restore your progress and words')], goBack);
 }
 function wordsPage() {
   const list = [...words.values()].sort((a, b) => b.t - a.t), g = langs();
   showPage([el('h1', { textContent: `Saved words (${list.length})` }), row('Back', goBack), list.length ? null : el('p', { className: 'tr', textContent: 'Pick a word while reading and save it. It appears here with its sentence.' }),
     ...list.map((w) => el('div', { className: 'word' }, el('div', {}, el('b', { lang: 'ja', textContent: w.d }), ' ' + g.map((l) => w[l]).filter(Boolean).join(' / '), el('small', { lang: 'ja', textContent: w.sentence }), el('small', { textContent: w[g[0] === 'fr' ? 'sFr' : 'sEn'] || w.sEn || w.sFr || '' })), el('img', { src: w.shot, alt: '' }), el('button', { textContent: 'Remove', onclick: async () => { await db.del('words', w.id); words.delete(w.id); wordsPage(); } })))].filter(Boolean), goBack);
 }
+const many = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`, amounts = (w, g, h) => `${many(w, 'word')}, saves for ${many(g, 'game')}, ${many(h, 'dialogue')}`;
+async function backupPage() {
+  await keepSave(); const c = await db.count();
+  showPage([el('h1', { textContent: 'Backup' }), row('Export a backup', exportBackup, amounts(c.words, c.games, c.history), 'main'), row('Restore a backup', () => $('#restore').click(), 'Choose a .yomikomi file'), row('Back', goBack),
+    el('p', { className: 'tr', textContent: 'Includes saves, save states, words, dialogue with translations, notes and settings. Your games and API key are left out: open the same game file again after restoring and your saves will be there.' })], goBack);
+}
+async function exportBackup() {
+  try {
+    const a = el('a', { href: URL.createObjectURL(await db.exportAll(set)), download: `yomikomi-${new Date().toLocaleDateString('sv')}.yomikomi` }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); toast('Backup exported');
+  } catch (e) { console.error(e); toast('The backup could not be made.'); }
+}
+$('#restore').onchange = async (ev) => {
+  const f = ev.target.files[0]; ev.target.value = ''; if (!f) return;
+  let b; try { b = await db.readBackup(f); } catch (e) { return toast(e.message); }
+  const n = new Set(b.saves.map(([k]) => k.split(':')[0])).size;
+  showPage([el('h1', { textContent: 'Restore this backup?' }), el('p', { className: 'tr', textContent: `Made ${new Date(b.made).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}: ${amounts(b.words.length, n, b.history.length)}. Saves here for the same games will be replaced. Your words are kept and added to.` }),
+    row('Cancel', backupPage), row('Restore', async () => {
+      core = game = null; view.open = false; past = []; for (const j of jobs.values()) j.ctl.abort(); // the running game must not overwrite the restored save
+      try { await db.restore(b); } catch (e) { console.error(e); toast('The backup could not be restored.'); return home(); }
+      const { apiKey, device } = set; Object.assign(set, b.settings, { apiKey, device }); keep(); words = new Map((await db.all('words')).map((w) => [w.id, w])); ctx.clearRect(0, 0, canvas.width, canvas.height); render(); await home(); toast('Backup restored');
+    })], backupPage);
+};
 const KEYS = [['step', 'Read, step by step (R2)'], ['full', 'Show everything (L2)'], ['older', 'Earlier dialogue'], ['newer', 'Later dialogue'], ['menu', 'Menu'], ['a', 'A'], ['b', 'B'], ['x', 'X'], ['y', 'Y'], ['l', 'L'], ['r', 'R'], ['start', 'Start'], ['select', 'Select'], ['up', 'Up'], ['down', 'Down'], ['left', 'Left'], ['right', 'Right']];
 let binding = null;
 function keysDialog() {

@@ -44,7 +44,8 @@ rt { font-size: 11px; color: var(--dim); } .big rt { font-size: 13px; }
 .foot { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--dim); border-top: 1px solid var(--line); padding: 4px 14px 5px; }
 .foot button { background: none; border: 0; padding: 2px 0; color: var(--dim); font-size: 12px; } .foot kbd { font: inherit; color: var(--ink); font-weight: 600; }
 .wait { height: 8px; background: var(--soft); margin: 16px 0 8px; } .wait i { display: block; height: 100%; width: 0; background: var(--mint-line); animation: load 6s steps(24) forwards; } @keyframes load { to { width: 92%; } }
-@media (prefers-reduced-motion: reduce) { .wait i { animation: none; width: 50%; } #gamebox { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .more { animation: none; } .wait i { animation: none; width: 50%; } #gamebox { transition: none; } }
+.more { height: 4px; width: 40%; margin: 4px 0 8px; background: var(--mint-line); animation: more 1s ease-in-out infinite alternate; } @keyframes more { from { opacity: .25; } }
 .err { color: var(--bad); margin: 12px 0 6px; }
 .past { display: block; width: 100%; background: none; border: 0; border-bottom: 1px solid var(--line); padding: 6px 0; text-align: left; } .past img { display: block; height: 52px; max-width: 100%; image-rendering: pixelated; border-radius: 4px; }
 #overlay { position: absolute; inset: 0; display: none; background: var(--paper); overflow-y: auto; } #overlay.on { display: block; } .dev-thor #overlay { bottom: auto; height: 432px; }
