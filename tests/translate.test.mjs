@@ -5,4 +5,5 @@ assert.equal(n, 4); assert.deepEqual(partial(s), full);
 const w = unpack(full, ['en', 'fr'])[0].words; assert.deepEqual(w[0], { t: 'むら', k: '村', r: 'むら', c: true, d: '村', en: 'village', fr: 'village' }); assert.equal(w[1].c, false); assert.equal(w[2].k, '乱馬'); assert.equal(w[2].c, false);
 assert.deepEqual(furigana('お腹', 'おなか'), [['お', ''], ['腹', 'なか']]);
 assert(buildRequest({ model: 'claude-haiku-5-5', langs: ['fr'], image: 'data:image/png;base64,AA', game: 'x', notes: '', before: [] }).system.includes('洞窟|grotte'));
+import fs from 'node:fs'; assert.equal(fs.readFileSync('js/app.js', 'utf8').match(/VERSION = '([^']+)'/)[1], fs.readFileSync('version.txt', 'utf8').trim(), 'version.txt matches app.js');
 console.log('translate ok');

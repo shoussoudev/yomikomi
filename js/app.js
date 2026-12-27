@@ -5,6 +5,7 @@ import * as dict from './dict.js';
 import * as wk from './wanikani.js';
 import * as db from './store.js';
 
+const VERSION = '2026-12-27.1'; // keep the same as version.txt
 const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null && k !== false)); return n; };
 const set = db.loadSettings();
@@ -312,12 +313,13 @@ function settingsPage() {
   const key = el('input', { type: 'password', autocomplete: 'off', value: set.apiKey, placeholder: 'sk-ant-…', ariaLabel: 'Claude API key' }); key.oninput = () => { set.apiKey = key.value.trim(); keep(); };
   const vol = el('input', { type: 'range', min: 0, max: 1, step: 0.05, value: set.volume, ariaLabel: 'Volume' }); vol.oninput = () => { set.volume = +vol.value; if (gain) gain.gain.value = set.volume; keep(); };
   showPage([el('h1', { textContent: 'Settings' }), row('Back', goBack),
+    row('WaniKani', wanikaniPage, wk.on() ? `Synced ${ago(wk.info().at)}` : 'Colour the words you know'),
     choice('Translate into', 'lang', [['en', 'English'], ['fr', 'French'], ['both', 'Both']]),
     el('div', { className: 'set col' }, 'Claude API key', el('small', { textContent: 'Kept in this browser and sent only to Claude.' }), key),
     choice('Prepare help while I play', 'ahead', [['auto', 'When I use it often'], ['always', 'Always'], ['off', 'Never']], 'Faster, but also pays for text you skip'),
     choice('Model', 'model', [['claude-haiku-5-5', 'Haiku 5.5 (fast)'], ['claude-sonnet-5-6', 'Sonnet 5.6 (stronger)']], 'Sonnet costs much more per screen'),
     choice('Panel position', 'panel', [['bottom', 'Bottom'], ['top', 'Top'], ['auto', 'Away from the text']], 'Retroid screen'), choice('Panel side', 'side', [['right', 'Right'], ['left', 'Left']], 'Phone sideways'),
-    choice('Pause while reading on two screens', 'thorPause', YN), choice('Button hints', 'hints', YN), choice('Large text', 'big', YN), el('div', { className: 'set' }, 'Volume', vol), row('WaniKani', wanikaniPage, wk.on() ? `Synced ${ago(wk.info().at)}` : 'Colour the words you know'), row('Change keys', () => keysDialog()), row('Backup', backupPage, 'Save or restore your progress and words')], goBack);
+    choice('Pause while reading on two screens', 'thorPause', YN), choice('Button hints', 'hints', YN), choice('Large text', 'big', YN), el('div', { className: 'set' }, 'Volume', vol), row('Change keys', () => keysDialog()), row('Backup', backupPage, 'Save or restore your progress and words'), el('p', { className: 'when', textContent: `Version ${VERSION}` })], goBack);
 }
 function wordsPage() {
   const list = [...words.values()].sort((a, b) => b.t - a.t), g = langs();
@@ -401,6 +403,18 @@ for (const b of document.querySelectorAll('#touch button')) {
   b.onpointerdown = (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); b.classList.add('down'); sound(); press('touch', n); }; b.onpointerup = b.onpointercancel = () => { b.classList.remove('down'); release('touch', n); };
 }
 
+/* ---------- updates: browsers may keep old files for a while after a new version is published ---------- */
+let checked = 0;
+async function checkUpdate() {
+  if (Date.now() - checked < 6e4) return; checked = Date.now();
+  try { const r = await fetch('version.txt', { cache: 'no-store' }); if (!r.ok) return; const v = (await r.text()).trim(); if (v && v !== VERSION) { const b = $('#update'); b.hidden = false; b.onclick = update; } } catch { /* offline */ }
+}
+async function update() {
+  $('#update').textContent = 'Updating…'; await keepSave();
+  const files = new Set([location.href.split('#')[0], ...performance.getEntriesByType('resource').map((e) => e.name)].filter((u) => u.startsWith(location.origin) && !/version\.txt|\.gz$|\.wasm$/.test(u)));
+  await Promise.allSettled([...files].map((u) => fetch(u, { cache: 'reload' }))); location.reload();
+}
+
 /* ---------- page around the preview ---------- */
 function fit() { const f = $('#frame'), d = $('#desk'); f.style.zoom = 1; const k = Math.min((d.clientWidth - 32) / f.offsetWidth, (innerHeight - $('#bar').offsetHeight - 32) / f.offsetHeight); f.style.zoom = Math.max(0.4, Math.min(k, 2.6)); }
 $('#device').onchange = (e) => { set.device = e.target.value; keep(); e.target.blur(); render(); fit(); };
@@ -410,5 +424,6 @@ async function openFile(f) { await sound(); try { const r = await db.readRom(f);
 addEventListener('dragover', (e) => e.preventDefault()); addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) openFile(f); });
 
 for (const w of await db.all('words')) words.set(w.id, w);
+checkUpdate(); addEventListener('focus', checkUpdate);
 navigator.storage?.persist?.(); dict.load().then(render); wk.restore(); if (set.wkToken && wk.on() && Date.now() - wk.info().at > 36e5) wk.sync(set.wkToken).then(render, () => {}); spent(); render(); fit(); requestAnimationFrame(loop); home();
 globalThis.yomi = { get core() { return core; }, get past() { return past; }, view, set };

@@ -25,6 +25,9 @@
 - PS1 games in order: ぼくのなつやすみ, then ファイナルファンタジーIX (Jiten: average, about 294,000 characters, four discs so disc changing is needed). Japanese FF9 scripts exist online for a prepared script the player imports; never put one in this repo.
 - Companion mode: the owner plays in a separate emulator and Yomikomi reads the screen on a button press (Android screen capture permission); help on the Thor's lower screen. This is the route for PS2 (ぼくらのかぞく, Steamboy, SkyGunner). Do not build a PS2 emulator into Yomikomi; the 2S is too weak for PS2.
 
+## Publishing
+- For every published change, raise the version in both `version.txt` and `VERSION` in `js/app.js` (a test compares them). Open pages then offer an update button, because browsers keep old files for a while.
+
 ## Structure
 - `js/core.js` emulator layer (libretro cores in `cores/`), `js/detect.js` finds finished text boxes, `js/translate.js` the Claude request and furigana, `js/dict.js` word check, `js/wanikani.js` read-only progress sync, `js/store.js` browser storage, `js/app.js` everything on screen.
 - `tools/demo/` builds the demo game; `tests/` has a core test and a browser test with a fake Claude answer.

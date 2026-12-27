@@ -94,4 +94,6 @@ await other.keyboard.press('Escape'); await other.waitForTimeout(400); await oth
 await pg.evaluate(() => { yomi.set.lang = 'fr'; });
 await pg.setInputFiles('#file', { name: 'test.nes', mimeType: 'application/octet-stream', buffer: fs.readFileSync('tests/test.nes') }); await pg.waitForTimeout(1500); await key('Space', 1800); await shot('15-nes'); assert.match(await text(), /村/);
 await pg.reload(); await pg.waitForSelector('.home'); assert.match(await pg.textContent('.home'), /mygame/, 'games are remembered');
+assert(await pg.isHidden('#update')); await pg.route('**/version.txt', (r) => r.fulfill({ body: '2099-01-01.1' })); await pg.reload(); await pg.waitForSelector('#update:not([hidden])'); await shot('25-update'); await pg.unroute('**/version.txt'); await Promise.all([pg.waitForNavigation(), pg.click('#update')]); await pg.waitForSelector('.home'); await pg.waitForTimeout(300); assert(await pg.isHidden('#update'));
+await pg.click('.row >> text=/^Settings/'); await pg.waitForTimeout(200); assert(await pg.locator('.row >> text=/^WaniKani/').isVisible()); await shot('12-settings');
 await b.close(); const real = errs.filter((e) => !/401/.test(e)); assert.deepEqual(real, []); console.log('browser ok');
