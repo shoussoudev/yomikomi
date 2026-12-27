@@ -14,6 +14,7 @@
 - Review mode: play without help while dialogue is recorded, then read the whole scene (V / L3, or the menu) and translate it in one go. Scenes split after 2 minutes without new text. Translations start hidden.
 - Backups (`.yomikomi`, gzipped JSON) leave out games and the API key; the Android version should read the same file.
 - Haiku invents kanji compounds from kana (real case: はかばね read as 墓骸 instead of 墓場 + ね). `js/dict.js` checks every word against JMdict; a failed check triggers one more request with dictionary candidates; words still failing get a red ?. "Read again" uses Sonnet 5.6.
+- Look: dialogue-box logo (よ and ▼ in `icon.svg`) in Famicom colours: cream, burgundy, gold, black. Not close to Nintendo's own logos. Word colours to come: known = plain, learning = gold, new = burgundy.
 - Model: Claude Haiku 5.5, one request per text box (reading and translation together).
 
 ## Order of work

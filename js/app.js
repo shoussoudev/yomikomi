@@ -234,7 +234,7 @@ const row = (t, f, sub, cls = '') => el('button', { className: 'row ' + cls, onc
 const goBack = () => (core ? menu : home)();
 async function home() {
   const games = (await db.all('games')).filter((g) => g.bytes).sort((a, b) => b.used - a.used);
-  showPage([el('div', { className: 'mark', textContent: '読み込み' }), el('div', { className: 'load' }, el('i')), el('p', { textContent: 'Play old games. Learn Japanese.' }),
+  showPage([el('img', { className: 'logo', src: 'icon.svg', alt: '' }), el('div', { className: 'mark', textContent: '読み込み' }), el('p', { textContent: 'Play old games. Learn Japanese.' }),
     row('Open a game', () => $('#file').click(), 'NES or SNES, also inside a .zip', 'main'), row('Try the demo', demo, 'No game or API key needed'),
     ...games.slice(0, 6).map((g) => row(g.name, () => start(g.name + (g.system === 'nes' ? '.nes' : '.sfc'), g.bytes), g.system.toUpperCase())), row('Saved words', wordsPage), row('Settings', settingsPage), row('Backup', backupPage)], core ? closeOverlay : null);
   $('.page').classList.add('home');
