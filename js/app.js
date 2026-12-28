@@ -7,7 +7,7 @@ import * as wk from './wanikani.js';
 import * as jiten from './jiten.js';
 import * as db from './store.js';
 
-const VERSION = '2026-12-27.6'; // keep the same as version.txt
+const VERSION = '2026-12-28.1'; // keep the same as version.txt
 const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null && k !== false)); return n; };
 const set = db.loadSettings();
@@ -270,7 +270,9 @@ function bandImg(h) { const c = el('canvas', { width: h.w, height: h.bottom - h.
 let backTo = null;
 // rows that follow each other share one framed menu
 function framed(nodes) { const out = []; let m = null; for (const n of nodes) { if (n?.classList?.contains('row') || n?.classList?.contains('two')) { if (!m) out.push(m = el('div', { className: 'menu' })); m.append(n); } else { m = null; out.push(n); } } return out; }
-function showPage(nodes, back) { nodes = framed(nodes); backTo = back; overlay.replaceChildren(el('div', { className: 'page' }, ...nodes)); overlay.classList.add('on'); overlay.scrollTop = 0; $('.row', overlay)?.focus({ preventScroll: true }); releaseAll(); node?.port.postMessage('clear'); }
+// the title and a way back stay in view while the page scrolls
+function topped(nodes, back) { nodes = nodes.filter(Boolean); if (!back || nodes[0]?.tagName !== 'H1') return nodes; return [el('div', { className: 'top' }, el('button', { className: 'small back', textContent: '◀ Back', onclick: () => backTo?.() }), nodes[0]), ...nodes.slice(1)]; }
+function showPage(nodes, back) { nodes = framed(topped(nodes, back)); backTo = back; overlay.replaceChildren(el('div', { className: 'page' }, ...nodes)); overlay.classList.add('on'); overlay.scrollTop = 0; ($('button.row', overlay) || $('.back', overlay))?.focus({ preventScroll: true }); releaseAll(); node?.port.postMessage('clear'); }
 function closeOverlay() { overlay.classList.remove('on'); overlay.replaceChildren(); document.activeElement?.blur(); releaseAll(); }
 const row = (t, f, sub, cls = '') => el('button', { className: 'row ' + cls, onclick: f }, t, sub ? el('small', { textContent: sub }) : null);
 let main = 'home'; // the page that Settings, words and backups return to
@@ -296,7 +298,7 @@ async function findPage() {
   const item = (g) => row(g.title, () => { at = overlay.scrollTop; gamePage(g); }, [pct(g) >= 0 && `You know ${pct(g)}%`, levelOf(g), long(g.chars), g.english !== g.title && g.english].filter(Boolean).join(' · '), 'found');
   const sort = el('select', { ariaLabel: 'Order' }); for (const [v, t] of [['level', 'Easiest first'], ['short', 'Shortest first'], ...(scores.size ? [['known', 'Most known words first']] : [])]) sort.append(el('option', { value: v, textContent: t })); sort.value = order; sort.onchange = () => { order = sort.value; at = 0; findPage(); };
   const now = all.filter(jiten.plays).sort(by), later = all.filter((g) => !jiten.plays(g)).sort(by);
-  showPage([el('h1', { textContent: 'Find a game' }), el('div', { className: 'set' }, el('span', {}, 'Order'), sort), wk.on() ? null : row('Connect WaniKani', wanikaniPage, 'To see how many of each game\'s words you know'), row('Back', home),
+  showPage([el('h1', { textContent: 'Find a game' }), el('div', { className: 'set' }, el('span', {}, 'Order'), sort), wk.on() ? null : row('Connect WaniKani', wanikaniPage, 'To see how many of each game\'s words you know'),
     ...now.map(item), later.length ? el('p', { className: 'who', textContent: 'For later: consoles Yomikomi does not play yet' }) : null, ...later.map(item), credit()].filter(Boolean), home);
   overlay.scrollTop = at; if (at) document.activeElement?.blur();
 }
@@ -306,7 +308,7 @@ async function gamePage(g, back = findPage) {
   showPage([el('h1', { textContent: g.title, lang: 'ja' }), el('p', { className: 'tr', textContent: [g.english !== g.title && g.english, g.year, g.sys.map((x) => CONSOLES[x]).join(', ')].filter(Boolean).join(' · ') }),
     el('p', { className: 'tr', textContent: `${levelOf(g)}. ${long(g.chars)}, ${g.words.toLocaleString('en')} different words, ${g.kanji.toLocaleString('en')} kanji.` }),
     s ? el('p', { className: 'tr', textContent: `You know ${s.pct}% of its ${s.all} most used kanji words${s.learning ? `, and are learning ${s.learning} more` : ''}.` }) : null, s ? bar : null,
-    mine && back === findPage ? row('Open this game', () => choose(mine.name + (mine.system === 'nes' ? '.nes' : '.sfc'), mine.bytes), 'You already have it here', 'main') : null, row('Back', () => back()), el('a', { className: 'row', href: jiten.link(g), target: '_blank', rel: 'noopener' }, 'See it on Jiten'),
+    mine && back === findPage ? row('Open this game', () => choose(mine.name + (mine.system === 'nes' ? '.nes' : '.sfc'), mine.bytes), 'You already have it here', 'main') : null, el('a', { className: 'row', href: jiten.link(g), target: '_blank', rel: 'noopener' }, 'See it on Jiten'),
     learn.length ? el('p', { className: 'who', textContent: s ? 'Learn these first' : 'Most used words' }) : null, ...learn.map((w) => el('div', { className: 'freq' }, wordRuby(w, 'b'), el('span', { textContent: w.en }), el('small', { textContent: w.n + '×' }))), credit()].filter(Boolean), back);
 }
 async function demo() { sound(); await choose('yomi.sfc', new Uint8Array(await (await fetch('demo/yomi.sfc')).arrayBuffer()), true); if (game?.demo && !core) launch(); else closeOverlay(); }
@@ -330,7 +332,7 @@ async function menu() {
 function notesPage() {
   const t = el('textarea', { rows: 6, value: game.notes, placeholder: 'Example: シャンプー is a girl who speaks broken Japanese.' });
   t.oninput = () => { game.notes = t.value; if (!game.demo) db.put('games', game); };
-  showPage([el('h1', { textContent: 'Notes for the translator' }), t, el('p', { className: 'tr', textContent: 'Sent with each translation to help with names and speech.' }), row('Back', menu)], menu); t.focus();
+  showPage([el('h1', { textContent: 'Notes for the translator' }), t, el('p', { className: 'tr', textContent: 'Sent with each translation to help with names and speech.' })], menu); t.focus();
 }
 /* ---------- prepare a whole known game in advance ---------- */
 let batch = null; // { stop, done, note }
@@ -363,7 +365,7 @@ function preparePage(note = '') {
   if (batch) batch.tell = tell;
   const go = batch ? row('Pause', () => { batch.stop = true; go.firstChild.data = 'Finishing the current lines…'; }, 'What is ready stays ready', 'main') : left ? row(done ? 'Continue' : 'Start', () => { if (!set.apiKey) return settingsPage(); prepareAll((e) => batch?.tell ? batch.tell(e) : preparePage.last?.(e)); preparePage(); }, `About $${Math.max(0.01, usd).toFixed(2)}. You can play meanwhile.`, 'main') : null;
   preparePage.last = tell;
-  showPage([el('h1', { textContent: script.title }), count, bar, msg, go, row('Back', menu),
+  showPage([el('h1', { textContent: script.title }), count, bar, msg, go,
     know.length ? el('p', { className: 'tr', textContent: wk.on() ? `You know ${Math.round(known / know.length * 100)}% of the ${know.length} different words found so far.` : `${know.length} different words found so far.` }) : null,
     learn.length ? el('p', { className: 'who', textContent: wk.on() ? 'Most useful new words' : 'Most frequent words' }) : null, ...learn.map((m) => el('div', { className: 'freq' }, wordRuby(m.w, 'b'), el('span', { textContent: langs().map((g) => m.w[g]).filter(Boolean).join(' / ') }), el('small', { textContent: m.n + '×' })))].filter(Boolean), menu);
 }
@@ -419,12 +421,12 @@ function wanikaniPage() {
   showPage([el('h1', { textContent: 'WaniKani' }), i ? el('p', { className: 'tr', textContent: `${i.user}, level ${i.level}. ${i.known} words known, ${i.learning} being learned.` }) : el('p', { className: 'tr', textContent: 'Create a token on wanikani.com under Settings, API Tokens. Leave every permission unticked: Yomikomi only reads.' }),
     i ? null : el('div', { className: 'set col' }, 'API token', el('small', { textContent: 'Kept on this device and sent only to WaniKani.' }), t), msg, go,
     el('p', { className: 'jp', lang: 'ja' }, el('span', { className: 'w known', textContent: '知る' }), ' ', el('span', { className: 'w learning', textContent: '習う' }), ' ', el('span', { className: 'w new', textContent: '新しい' })), el('p', { className: 'tr', textContent: 'Plain: known (Guru and above). Gold: learning (Apprentice). Burgundy: not learned yet.' }),
-    choice('Furigana on known words', 'rubyKnown', YN), i ? row('Disconnect', () => { wk.forget(); set.wkToken = ''; keep(); wanikaniPage(); }) : null, row('Back', settingsPage)].filter(Boolean), settingsPage);
+    choice('Furigana on known words', 'rubyKnown', YN), i ? row('Disconnect', () => { wk.forget(); set.wkToken = ''; keep(); wanikaniPage(); }) : null].filter(Boolean), settingsPage);
 }
 function settingsPage() {
   const key = el('input', { type: 'password', autocomplete: 'off', value: set.apiKey, placeholder: 'sk-ant-…', ariaLabel: 'Claude API key' }); key.oninput = () => { set.apiKey = key.value.trim(); keep(); };
   const vol = el('input', { type: 'range', min: 0, max: 1, step: 0.05, value: set.volume, ariaLabel: 'Volume' }); vol.oninput = () => { set.volume = +vol.value; if (gain) gain.gain.value = set.volume; keep(); };
-  showPage([el('h1', { textContent: 'Settings' }), row('Back', goBack),
+  showPage([el('h1', { textContent: 'Settings' }),
     row('WaniKani', wanikaniPage, wk.on() ? `Synced ${ago(wk.info().at)}` : 'Colour the words you know'),
     choice('Translate into', 'lang', [['en', 'English'], ['fr', 'French'], ['both', 'Both']]),
     el('div', { className: 'set col' }, 'Claude API key', el('small', { textContent: 'Kept on this device and sent only to Claude.' }), key),
@@ -435,13 +437,13 @@ function settingsPage() {
 }
 function wordsPage() {
   const list = [...words.values()].sort((a, b) => b.t - a.t), g = langs();
-  showPage([el('h1', { textContent: `Saved words (${list.length})` }), row('Back', goBack), list.length ? null : el('p', { className: 'tr', textContent: 'Pick a word while reading and save it. It appears here with its sentence.' }),
+  showPage([el('h1', { textContent: `Saved words (${list.length})` }), list.length ? null : el('p', { className: 'tr', textContent: 'Pick a word while reading and save it. It appears here with its sentence.' }),
     ...list.map((w) => el('div', { className: 'word' }, el('div', {}, wordRuby(w, 'b'), ' ' + g.map((l) => w[l]).filter(Boolean).join(' / '), el('small', { lang: 'ja', textContent: w.sentence }), el('small', { textContent: w[g[0] === 'fr' ? 'sFr' : 'sEn'] || w.sEn || w.sFr || '' })), el('img', { src: w.shot, alt: '' }), el('button', { textContent: 'Remove', onclick: async () => { await db.del('words', w.id); words.delete(w.id); wordsPage(); } })))].filter(Boolean), goBack);
 }
 const many = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`, amounts = (w, g, h) => `${many(w, 'word')}, saves for ${many(g, 'game')}, ${many(h, 'dialogue')}`;
 async function backupPage() {
   await keepSave(); const c = await db.count();
-  showPage([el('h1', { textContent: 'Backup' }), row('Export a backup', exportBackup, amounts(c.words, c.games, c.history), 'main'), row('Restore a backup', () => pickFile('restore'), 'Choose a .yomikomi file'), row('Back', goBack),
+  showPage([el('h1', { textContent: 'Backup' }), row('Export a backup', exportBackup, amounts(c.words, c.games, c.history), 'main'), row('Restore a backup', () => pickFile('restore'), 'Choose a .yomikomi file'),
     el('p', { className: 'tr', textContent: 'Includes saves, save states, words, dialogue with translations, notes and settings. Your games, API key and WaniKani token are left out: open the same game file again after restoring and your saves will be there.' })], goBack);
 }
 async function exportBackup() {
@@ -485,6 +487,9 @@ function act(b) { // one press
   if (overlay.classList.contains('on')) {
     const f = [...overlay.querySelectorAll('button:not(:disabled),select,input,textarea,a.row')], i = f.indexOf(document.activeElement);
     const v = document.activeElement; if (/left|right/.test(b) && (v?.tagName === 'SELECT' || v?.type === 'range')) return nudge(v, b === 'right' ? 1 : -1);
+    // past the last button, or back up to one that is out of sight, the page itself scrolls
+    if (b === 'down' && f.length && i === f.length - 1) return overlay.scrollBy(0, 90);
+    if (b === 'up' && i >= 0 && !v.closest('.top') && v.getBoundingClientRect().bottom < overlay.getBoundingClientRect().top) return overlay.scrollBy(0, -90);
     if (b === 'down' || b === 'right') f[Math.min(f.length - 1, i + 1)]?.focus(); else if (b === 'up' || b === 'left') f[Math.max(0, i - 1)]?.focus(); else if (b === 'a') choose1(document.activeElement); else if (b === 'b') backTo?.(); return;
   }
   if (b === 'step' || b === 'full') return help(b); if (b === 'older') return browse(-1); if (b === 'newer') return browse(1);
