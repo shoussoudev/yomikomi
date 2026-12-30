@@ -8,7 +8,7 @@ import * as jiten from './jiten.js';
 import { run as runAll, bare, percent } from './prepare.js';
 import * as db from './store.js';
 
-const VERSION = '2026-12-30.1'; // keep the same as version.txt
+const VERSION = '2026-12-30.2'; // keep the same as version.txt
 const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null && k !== false)); return n; };
 const set = db.loadSettings();
@@ -76,7 +76,7 @@ async function choose(name, bytes, demo) {
     const id = demo ? 'demo' : await db.hash(bytes); if (core && game?.id === id) return menu();
     await keepSave(); if (batch) batch.stop = true; for (const j of jobs.values()) j.ctl.abort();
     const old = await db.get('games', id), known = demo ? null : gameFor(bytes), help = (known && await db.get('saves', id + ':script')) || [], told = await db.historyOf(id);
-    if (readyDirty && game) { readyDirty = false; await db.put('saves', [...ready], game.id + ':script'); }
+    await saveReady();
     core = null; view.open = false; sinceAsk = Infinity; lastSave = ''; seen = null; releaseAll(); node?.port.postMessage('clear');
     game = { id, name: demo ? 'Yomikomi demo' : name.replace(/\.[^.]+$/, ''), system: systemFor(name, bytes), notes: old?.notes ?? startNotes(name), bytes, used: old?.used || 0, demo: !!demo };
     pack = demo ? { help: await (await fetch('demo/help.json')).json(), page: () => core.ram()[0x10] } : null;
@@ -118,7 +118,8 @@ function picture(n, t) { // the box has finished writing: keep that picture
 }
 function push(e) { past.push(e); db.put('history', e); sinceAsk++; while (past.length > 400) db.del('history', past.shift().id); if (thor()) { if (!view.open) view.i = past.length - 1; render(); } }
 function keepReady(at, h) { ready.set(at, h); readyDirty = true; }
-setInterval(() => { if (readyDirty && game) { readyDirty = false; db.put('saves', [...ready], game.id + ':script'); } }, 4000);
+async function saveReady() { if (readyDirty && game) { readyDirty = false; await db.put('saves', [...ready], game.id + ':script'); } }
+setInterval(saveReady, 4000);
 function remember(t, grew) {
   const newest = past[past.length - 1];
   if (grew && newest && (pack || !newest.help) && !(view.open && view.i === past.length - 1)) { past.pop(); db.del('history', newest.id); jobs.get(newest.id)?.ctl.abort(); }
@@ -449,11 +450,11 @@ const many = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`, amounts = (w, g, h) => 
 async function backupPage() {
   await keepSave(); const c = await db.count();
   showPage([el('h1', { textContent: 'Backup' }), row('Export a backup', exportBackup, amounts(c.words, c.games, c.history), 'main'), row('Restore a backup', () => pickFile('restore'), 'Choose a .yomikomi file'),
-    el('p', { className: 'tr', textContent: 'Includes saves, save states, words, dialogue with translations, notes and settings. Your games, API key and WaniKani token are left out: open the same game file again after restoring and your saves will be there.' })], goBack);
+    el('p', { className: 'tr', textContent: 'Includes saves, save states, words, dialogue with translations, prepared games, notes and settings. Your games, API key and WaniKani token are left out: open the same game file again after restoring and your saves will be there.' })], goBack);
 }
 async function exportBackup() {
   try {
-    const file = await db.exportAll(set), name = `yomikomi-${new Date().toLocaleDateString('sv')}.yomikomi`;
+    await saveReady(); const file = await db.exportAll(set), name = `yomikomi-${new Date().toLocaleDateString('sv')}.yomikomi`;
     if (app) { const f = new FileReader(); f.onload = () => app.save(name, f.result.slice(f.result.indexOf(',') + 1)); f.readAsDataURL(file); return; }
     const a = el('a', { href: URL.createObjectURL(file), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); toast('Backup exported');
   } catch (e) { console.error(e); toast('The backup could not be made.'); }
