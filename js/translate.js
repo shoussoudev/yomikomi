@@ -74,7 +74,7 @@ export async function translate(opts, apiKey, onPart, signal) {
     if (!r.ok) {
       const data = await r.json().catch(() => null);
       if (r.status === 401) throw fail('Claude did not accept this API key. Check it in Settings.', 401);
-      if (r.status === 429) throw fail('Too many requests for now. Wait a moment, then try again.', 429);
+      if (r.status === 429) throw Object.assign(fail('Too many requests for now. Wait a moment, then try again.', 429), { after: +r.headers.get('retry-after') || 0 });
       throw fail(data?.error?.message || `Claude answered with an error (${r.status}).`, r.status);
     }
     const reader = r.body.pipeThrough(new TextDecoderStream()).getReader(); let buf = '';
@@ -95,8 +95,8 @@ export async function translate(opts, apiKey, onPart, signal) {
     if (e.status || signal?.aborted) throw e;
     throw new Error(e.name === 'TimeoutError' ? 'Claude took too long to answer. Try again.' : 'No connection to Claude. Check your internet, then try again.');
   }
-  if (reason === 'max_tokens') throw fail('This screen has too much text to explain at once.', 400);
-  let out; try { out = JSON.parse(text); } catch { throw new Error('Claude did not send a usable answer. Try again.'); }
+  if (reason === 'max_tokens') throw Object.assign(fail('This screen has too much text to explain at once.', 400), { long: true });
+  let out; try { out = JSON.parse(text); } catch { throw Object.assign(new Error('Claude did not send a usable answer. Try again.'), { unusable: true }); }
   if (opts.script?.batch) return { speeches: (out.speeches || []).map((x) => ({ n: x.n, lines: unpack(x, opts.langs) })), langs: opts.langs, usage };
   return { lines: unpack(out, opts.langs), langs: opts.langs, usage, raw: text };
 }

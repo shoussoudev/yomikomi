@@ -5,9 +5,10 @@ import * as dict from './dict.js';
 import { gameFor } from './games.js';
 import * as wk from './wanikani.js';
 import * as jiten from './jiten.js';
+import { run as runAll, bare, percent } from './prepare.js';
 import * as db from './store.js';
 
-const VERSION = '2026-12-28.1'; // keep the same as version.txt
+const VERSION = '2026-12-30.1'; // keep the same as version.txt
 const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null && k !== false)); return n; };
 const set = db.loadSettings();
@@ -325,7 +326,7 @@ async function menu() {
     run ? row('Continue', closeOverlay, '', 'main') : row('Play', () => launch(), game.used ? `Last played ${ago(game.used)}` : game.system.toUpperCase(), 'main'),
     ...(run ? [1, 2, 3].map((n) => el('div', { className: 'two' }, row(`Save ${n}`, async () => { await db.put('saves', { t: Date.now(), data: core.saveState() }, `${game.id}:state${n}`); closeOverlay(); toast(`Saved in ${n}`); }, when(st[n - 1])), row(`Load ${n}`, () => { if (!st[n - 1]) return toast('Nothing saved here yet'); core.loadState(st[n - 1].data); watcher.reset(); closeOverlay(); toast(`Loaded ${n}`); })))
       : st.map((x, i) => x && row(`Play from save ${i + 1}`, () => launch(x.data), when(x)))),
-    script ? row('Prepare the whole game', () => preparePage(), done === all ? 'Ready: help without waiting, also offline' : done ? `${done} of ${all} speeches ready` : 'Exact text, help without waiting, also offline') : null,
+    script ? row('Prepare the whole game', () => preparePage(), done === all ? '100% ready: help without waiting, also offline' : done ? `${percent(done, all)} ready` : 'Exact text, help without waiting, also offline') : null,
     past.length || run ? row('Review dialogue', () => reviewPage(), 'Read past scenes with their translation') : null, j ? row('Words to learn first', () => gamePage(j, menu), 'Its most used words') : null, row('Saved words', wordsPage), row('Notes for the translator', notesPage, 'Names and ways of speaking in this game'), row('Settings', settingsPage),
     run ? row('Restart game', () => { core.reset(); watcher.reset(); closeOverlay(); }) : null, row('Home', home, 'Back to the start screen to open another game')].filter(Boolean), run ? closeOverlay : home);
 }
@@ -340,30 +341,34 @@ const missing = () => script.list.map((v, i) => i).filter((i) => !usable(ready.g
 async function prepareAll(tell) {
   const me = batch = { stop: false, note: '' }, g = game, todo = missing(), groups = []; await dict.load();
   for (let i = 0; i < todo.length;) { const s = []; let n = 0; while (i < todo.length && s.length < 10 && n < 260) { s.push(todo[i]); n += script.list[todo[i]].text.length; i++; } groups.push(s); }
-  const L = langs(); let fails = 0;
-  const work = async () => { for (let s; !me.stop && game === g && (s = groups.shift());) {
-    try {
-      const r = await translate({ model: set.model, langs: L, game: script.title, notes: [g.notes, script?.about].filter(Boolean).join(' '), before: [], script: { batch: s.map((i) => script.list[i]) } }, set.apiKey); spent(r.usage, 0, set.model, s.length); fails = 0;
-      if (game !== g) return;
-      for (const x of r.speeches) { const v = script.list[s[x.n - 1]]; if (!v || !faithful(x.lines, v)) continue; const h = { lines: x.lines, langs: L }; named(h, v); if (!h.lines.flatMap((l) => l.words).some(dict.problem)) keepReady(v.at, h); else { h.doubt = true; keepReady(v.at, h); } }
-      me.note = ''; tell();
-    } catch (e) {
-      if (e.status === 401 || e.status === 400 || e.status === 403) { me.stop = true; me.note = e.message; } else if (++fails > 6) { me.stop = true; me.note = e.message + ' What is ready is saved. You can continue later.'; } else { groups.unshift(s); me.note = 'Waiting a moment…'; tell(); await new Promise((k) => setTimeout(k, e.status === 429 ? 15000 : 4000)); }
-    }
-  } };
-  await Promise.all([work(), work(), work()]); if (batch === me) batch = null; me.stop = true; tell(me.note);
+  const L = langs(), all = script.list; let lock = null;
+  // a sleeping screen would cut the connection
+  const awake = async () => { try { if (!document.hidden && !me.stop) lock = await navigator.wakeLock?.request('screen'); } catch { /* not allowed now */ } }; awake(); document.addEventListener('visibilitychange', awake);
+  const last = new Map(), ask = async (s) => {
+    const r = await translate({ model: set.model, langs: L, game: script.title, notes: [g.notes, script?.about].filter(Boolean).join(' '), before: [], script: { batch: s.map((i) => all[i]) } }, set.apiKey); spent(r.usage, 0, set.model, s.length);
+    if (game !== g) return [];
+    for (const x of r.speeches) { const i = s.length === 1 ? s[0] : s[x.n - 1], v = all[i]; if (!v) continue; if (!faithful(x.lines, v)) { if (s.length === 1) last.set(i, x.lines); continue; } const h = { lines: x.lines, langs: L }; named(h, v); if (h.lines.flatMap((l) => l.words).some(dict.problem)) h.doubt = true; keepReady(v.at, h); }
+    return s.filter((i) => !usable(ready.get(all[i].at)));
+  };
+  const { aside, error } = await runAll({ groups, ask, job: me, tell });
+  document.removeEventListener('visibilitychange', awake); lock?.release().catch(() => {}); if (batch === me) batch = null; const asked = me.stop && !error; me.stop = true; if (game !== g) return;
+  // last resort: the game's exact text with the translation, without separate words
+  let plain = 0; for (const i of aside) { const v = all[i], a = last.get(i); if (!a?.length || !L.every((l) => a.some((x) => x[l]))) continue; const h = { langs: L, lines: [{ speaker: '', text: v.text, note: L[0] === 'fr' ? 'Les mots de cette phrase n’ont pas pu être séparés.' : 'The words of this line could not be separated.', words: v.text.split(/([\s　]+)/).filter(Boolean).map((t) => ({ t, k: t, r: t, d: t, c: false, ...Object.fromEntries(L.map((l) => [l, ''])) })), ...Object.fromEntries(L.map((l) => [l, a.map((x) => x[l]).filter(Boolean).join(' ')])) }] }; named(h, v); keepReady(v.at, h); plain++; }
+  const out = aside.length - plain;
+  g.why = error ? `Stopped: ${error.message} What is ready is saved.` : out && !asked ? `Finished, except ${out} ${out === 1 ? 'speech' : 'speeches'} Claude did not answer properly. Continue asks again.` : '';
+  if (error) toast('The preparation stopped. Its page says why.'); else if (!asked) toast('The whole game is prepared'); tell(g.why);
 }
 // the answer must contain the game's text, nothing else
-const bare = (t) => t.replace(/[\s　「」。、]/g, ''), faithful = (lines, v) => bare(lines.map((l) => l.words.map((w) => w.t).join('')).join('')) === bare(v.text);
-function preparePage(note = '') {
+const faithful = (lines, v) => bare(lines.map((l) => l.words.map((w) => w.t).join('')).join('')) === bare(v.text);
+function preparePage(note = game?.why || '') {
   if (!script) return menu(); const all = script.list.length, left = missing().length, done = all - left, L = langs().length, usd = left * (set.model.includes('haiku') ? 0.00016 : 0.0032) * (L > 1 ? 1.4 : 1);
   const met = new Map(); for (const h of ready.values()) if (usable(h)) for (const l of h.lines) for (const w of l.words) if (w.c && !dict.problem(w)) { const m = met.get(w.d) || { w, l, n: 0 }; m.n++; met.set(w.d, m); }
   const know = [...met.values()], known = know.filter((m) => wk.status(m.w) === 'known').length, learn = know.filter((m) => !wk.on() || wk.status(m.w) === 'new').sort((a, b) => b.n - a.n).slice(0, 50);
   const bar = el('div', { className: 'gauge' }, el('i')); bar.firstChild.style.width = done / all * 100 + '%';
-  const count = el('p', { className: 'tr', textContent: `${done} of ${all} speeches ready.` }), msg = el('p', { className: note ? 'err' : 'tr', textContent: note });
-  const tell = (end) => { if (!count.isConnected) return; if (end !== undefined) return preparePage(end); const d = all - missing().length; count.textContent = `${d} of ${all} speeches ready.`; bar.firstChild.style.width = d / all * 100 + '%'; msg.textContent = batch?.note || ''; };
+  const count = el('p', { className: 'tr', textContent: `${percent(done, all)} ready: ${done} of ${all} speeches.` }), msg = el('p', { className: /^Stopped/.test(note) ? 'err' : 'tr', textContent: batch ? batch.note : note });
+  const tell = (end) => { if (!count.isConnected) return; if (end !== undefined) return preparePage(end); const d = all - missing().length; count.textContent = `${percent(d, all)} ready: ${d} of ${all} speeches.`; bar.firstChild.style.width = d / all * 100 + '%'; msg.textContent = batch?.note || ''; };
   if (batch) batch.tell = tell;
-  const go = batch ? row('Pause', () => { batch.stop = true; go.firstChild.data = 'Finishing the current lines…'; }, 'What is ready stays ready', 'main') : left ? row(done ? 'Continue' : 'Start', () => { if (!set.apiKey) return settingsPage(); prepareAll((e) => batch?.tell ? batch.tell(e) : preparePage.last?.(e)); preparePage(); }, `About $${Math.max(0.01, usd).toFixed(2)}. You can play meanwhile.`, 'main') : null;
+  const go = batch ? row('Pause', () => { batch.stop = true; go.firstChild.data = 'Finishing the current lines…'; }, 'What is ready stays ready', 'main') : left ? row(done ? 'Continue' : 'Start', () => { if (!set.apiKey) return settingsPage(); game.why = ''; prepareAll((e) => batch?.tell ? batch.tell(e) : preparePage.last?.(e)); preparePage(); }, `About $${Math.max(0.01, usd).toFixed(2)}. You can play meanwhile.`, 'main') : null;
   preparePage.last = tell;
   showPage([el('h1', { textContent: script.title }), count, bar, msg, go,
     know.length ? el('p', { className: 'tr', textContent: wk.on() ? `You know ${Math.round(known / know.length * 100)}% of the ${know.length} different words found so far.` : `${know.length} different words found so far.` }) : null,
