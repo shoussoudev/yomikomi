@@ -7,25 +7,27 @@ const S = { type: 'string' };
 export function buildRequest({ model, langs, image, game, notes, before, retry, script }) {
   const tr = Object.fromEntries(langs.map((l) => [l, S]));
   const lineList = { lines: { type: 'array', items: obj({ speaker: S, text: S, words: { type: 'array', items: S }, ...tr, note: S }) } };
-  const schema = script?.batch ? obj({ speeches: { type: 'array', items: obj({ n: { type: 'integer' }, ...lineList }) } }) : obj(lineList);
+  // for a known script Claude returns only what is not known yet: no text, no speaker, and nothing to split up
+  const schema = script?.batch ? obj({ speeches: { type: 'array', items: obj({ n: { type: 'integer' }, words: { type: 'array', items: S }, ...tr, note: S }) } }) : obj(lineList);
   const names = langs.map((l) => LANG[l]).join(' and '), ex = { en: 'cave', fr: 'grotte' };
-  const system = `You help someone learn Japanese by playing old Japanese games. ${script ? `You get the exact text from the game's own script. Explain it; never change, add or leave out Japanese text.${script.batch ? ' You get several numbered speeches in story order: return one item in "speeches" for each number.' : ''}\nRules:` : `You get a screenshot of a pixelated game screen. Read the main Japanese text exactly as shown, then explain it.\nRules:\n- Read the dialogue or message box. If there is none, read the menu or the text that matters most. Ignore decoration. If there is no Japanese text, return an empty "lines" list. Never invent text you cannot see.\n- Old fonts are tiny. Check small marks (dakuten, handakuten, small っゃゅょ) against what makes sense.`}
-- "lines": one item per sentence or speech. "speaker": the name shown, or "". "text": exactly as ${script ? 'given' : 'on screen'}, without line breaks.
+  const system = `You help someone learn Japanese by playing old Japanese games. ${script ? `You get the exact text from the game's own script. Explain it; never change, add or leave out Japanese text.${script.batch ? ' You get several numbered speeches in story order: return one item in "speeches" for each number, covering that whole speech. A sentence often runs on into the next number: understand it as a whole, and translate each part so that the parts read on naturally.' : ''}\nRules:` : `You get a screenshot of a pixelated game screen. Read the main Japanese text exactly as shown, then explain it.\nRules:\n- Read the dialogue or message box. If there is none, read the menu or the text that matters most. Ignore decoration. If there is no Japanese text, return an empty "lines" list. Never invent text you cannot see.\n- Old fonts are tiny. Check small marks (dakuten, handakuten, small っゃゅょ) against what makes sense.`}
+${script?.batch ? '' : `- "lines": one item per full sentence, ended by 。！？ or the end of the box; never split a sentence at its spaces, and give every item its translation. "speaker": the name shown, or "". "text": exactly as ${script ? 'given' : 'on screen'}, without line breaks.\n`}
 - These games write mostly in kana, with spaces between phrases. A phrase is usually a word plus particles or a sentence ending, so split those off: はかばね。 is はかば (墓場) + ね, and かみがみや is かみがみ (神々) + や. Use kanji only for words that really exist in a dictionary and fit the kana exactly. Never build a new kanji compound. If you are unsure, leave the word in kana.
 - Keep each space between phrases as its own item "　".
 - "words": the whole sentence cut into words, in order, nothing left out, so that joining the first part of every item gives "text". Keep a verb or adjective together with its endings. Each item is one string:
-  a word worth learning: "as on screen|same form in normal modern spelling, with kanji where usual|its reading in hiragana|dictionary form in normal spelling|${langs.map((l) => 'short meaning here in ' + LANG[l]).join('|')}", for example "どうくつ|洞窟|どうくつ|洞窟|${langs.map((l) => ex[l]).join('|')}";
+  a word worth learning: "as on screen|same form in normal modern spelling, with kanji where usual|its reading in hiragana|dictionary form in normal Japanese spelling, never English|${langs.map((l) => 'short meaning here in ' + LANG[l]).join('|')}", for example "どうくつ|洞窟|どうくつ|洞窟|${langs.map((l) => ex[l]).join('|')}";
   a proper name: "as on screen|normal spelling|reading in hiragana";
-  a particle or punctuation: just the text, for example "に" or "。".
-- ${names} at line level: a natural, faithful translation.
-- "note": one short sentence in ${LANG[langs[0]]}, only if something would mislead a learner, such as dialect, character speech, broken or very old-fashioned Japanese. Otherwise "".`;
+  a particle, sentence ending or punctuation: just the text, for example "に", "じゃ" or "。".
+- The reading belongs to the form on screen, not to the dictionary form: "あけた|開けた|あけた|開ける|${langs.map((l) => ({ en: 'opened', fr: 'a ouvert' })[l]).join('|')}".
+- ${names} at line level: a natural, faithful translation. Work out who does what to whom from the story.
+- "note": one short sentence in ${LANG[langs[0]]}, only when the learner would misread the line without it: a dialect or broken form, given with its normal form, a pun, a reference. No remark on tone, politeness or who speaks like that, and no mention of numbers. Most lines need no note: then "".`;
   const content = [];
   if (before.length) {
     content.push({ type: 'text', text: 'Earlier text in this scene, oldest first, for context only:' });
     for (const b of before) content.push(b.text ? { type: 'text', text: b.text } : img(b.image));
   }
   const about = `Game: ${game}.${notes ? `\nPlayer's notes about the game: ${notes}` : ''}\n`, say = (x) => (x.speaker ? `[${x.speaker}] ` : '') + x.text;
-  if (script) content.push({ type: 'text', text: about + (script.batch ? 'Speeches:\n' + script.batch.map((x, i) => `${i + 1}. ${say(x)}`).join('\n') : `${script.near.length ? 'Around it in the script, for context only:\n' + script.near.map(say).join('\n') + '\n' : ''}Explain this speech:\n${say(script)}`) });
+  if (script) content.push({ type: 'text', text: about + (script.batch ? (script.near?.length ? 'Just before, for context only:\n' + script.near.map(say).join('\n') + '\n' : '') + 'Speeches:\n' + script.batch.map((x, i) => `${i + 1}. ${say(x)}`).join('\n') : `${script.near.length ? 'Around it in the script, for context only:\n' + script.near.map(say).join('\n') + '\n' : ''}Explain this speech:\n${say(script)}`) });
   else content.push({ type: 'text', text: `Game: ${game}.${notes ? `\nPlayer's notes about the game: ${notes}` : ''}\nExplain the text in this screenshot:` }, img(image));
   return {
     model, max_tokens: 8000, system, messages: [{ role: 'user', content }, ...(retry ? [{ role: 'assistant', content: retry.raw }, { role: 'user', content: retry.why }] : [])],
@@ -97,7 +99,7 @@ export async function translate(opts, apiKey, onPart, signal) {
   }
   if (reason === 'max_tokens') throw Object.assign(fail('This screen has too much text to explain at once.', 400), { long: true });
   let out; try { out = JSON.parse(text); } catch { throw Object.assign(new Error('Claude did not send a usable answer. Try again.'), { unusable: true }); }
-  if (opts.script?.batch) return { speeches: (out.speeches || []).map((x) => ({ n: x.n, lines: unpack(x, opts.langs) })), langs: opts.langs, usage };
+  if (opts.script?.batch) return { speeches: (out.speeches || []).map((x) => ({ n: x.n, lines: unpack({ lines: x.lines || [x] }, opts.langs) })), langs: opts.langs, usage };
   return { lines: unpack(out, opts.langs), langs: opts.langs, usage, raw: text };
 }
 
@@ -110,3 +112,21 @@ export function furigana(k, r) {
   while (b < h.length - a && b < y.length - a && h[h.length - 1 - b] === y[y.length - 1 - b] && !KANJI.test(k[k.length - 1 - b])) b++;
   return [[k.slice(0, a), ''], [k.slice(a, k.length - b), r.slice(a, r.length - b)], [k.slice(k.length - b), '']].filter((p) => p[0]);
 }
+
+// Puts right what can be put right without asking again: readings, dictionary forms, particles marked as words. `names` = readings of proper names.
+const JA = /[ぁ-ゖァ-ヺ々㐀-鿿]/, KANA = /^[ぁ-ゖァ-ヺー]+$/, SMALL = /^(は|が|を|に|へ|と|で|も|の|や|か|ね|よ|な|ぞ|ぜ|さ|わ|ん|じゃ|のじゃ|だ|です)$/;
+export function tidy(h, names = {}) {
+  const langs = h.langs;
+  for (const l of h.lines) for (const w of l.words) {
+    const t = w.t.replace(/[\s　]/g, ''), k = w.k.replace(/[\s　]/g, ''), name = names[k] || names[w.d];
+    if (names[k]) { w.r = names[k]; w.d = k; w.name = true; } else if (name) w.name = true;
+    if (!w.c) continue;
+    if (!JA.test(t) || SMALL.test(t) || !langs.some((g) => w[g]) || langs.every((g) => /particle|copula|particule/i.test(w[g]))) { w.c = false; continue; }
+    if (!JA.test(w.d)) w.d = k;
+    if (/[々㐀-鿿].*だ$/.test(w.d) && !k.endsWith('だ')) w.d = w.d.slice(0, -1); // 大変だ -> 大変
+    if (KANA.test(k)) w.r = k; else if (!names[k] && KANA.test(t)) { const end = k.match(/[ぁ-ゖー]*$/)[0]; if (end && !hira(w.r).endsWith(hira(end)) && hira(t).endsWith(hira(end))) w.r = t; }
+  }
+  return h;
+}
+// Is this help good enough for the game's exact text? Sentences cut into pieces or without translation are asked again.
+export const whole = (h) => h.lines.every((l, i) => h.langs.every((g) => l[g]?.trim()) && (i === h.lines.length - 1 || /[。！？…!?」ー]\s*$/.test(l.words.map((w) => w.t).join('').trim())));

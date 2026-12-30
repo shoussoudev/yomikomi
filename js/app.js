@@ -1,6 +1,6 @@
 import { createCore, systemFor, BTN } from './core.js';
 import { Watcher, findText, compare } from './detect.js';
-import { translate, furigana } from './translate.js';
+import { translate, furigana, tidy, whole } from './translate.js';
 import * as dict from './dict.js';
 import { gameFor } from './games.js';
 import * as wk from './wanikani.js';
@@ -8,7 +8,7 @@ import * as jiten from './jiten.js';
 import { run as runAll, bare, percent } from './prepare.js';
 import * as db from './store.js';
 
-const VERSION = '2026-12-30.2'; // keep the same as version.txt
+const VERSION = '2026-12-30.3'; // keep the same as version.txt
 const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null && k !== false)); return n; };
 const set = db.loadSettings();
@@ -78,9 +78,10 @@ async function choose(name, bytes, demo) {
     const old = await db.get('games', id), known = demo ? null : gameFor(bytes), help = (known && await db.get('saves', id + ':script')) || [], told = await db.historyOf(id);
     await saveReady();
     core = null; view.open = false; sinceAsk = Infinity; lastSave = ''; seen = null; releaseAll(); node?.port.postMessage('clear');
-    game = { id, name: demo ? 'Yomikomi demo' : name.replace(/\.[^.]+$/, ''), system: systemFor(name, bytes), notes: old?.notes ?? startNotes(name), bytes, used: old?.used || 0, demo: !!demo };
+    game = { id, name: demo ? 'Yomikomi demo' : name.replace(/\.[^.]+$/, ''), system: systemFor(name, bytes), notes: old?.notes ?? startNotes(name), bytes, used: old?.used || 0, demo: !!demo, ...(old?.best ? { best: old.best } : {}) };
     pack = demo ? { help: await (await fetch('demo/help.json')).json(), page: () => core.ram()[0x10] } : null;
-    script = known; ready = new Map(help); past = told; view.i = past.length - 1;
+    // older answers profit from newer checks
+    script = known; ready = new Map(help); if (known) for (const [, h] of help) tidy(h, known.names); past = told; for (const e of past) if (e.at && usable(ready.get(e.at))) e.help = ready.get(e.at); view.i = past.length - 1;
     if (!demo) await db.put('games', game);
     render(); await menu();
   } catch (e) { console.error(e); toast(e.message || 'This game could not be opened.'); }
@@ -117,7 +118,7 @@ function picture(n, t) { // the box has finished writing: keep that picture
   const e = past[past.length - 1]; if (!e || e.at !== script.list[n].at) return; Object.assign(e, { top: t.top, bottom: t.bottom, sig: t.sig, shot: crop(core.rgba, t.w, t.h, 0, t.h, 1) }); db.put('history', e); if (view.open && view.live) render();
 }
 function push(e) { past.push(e); db.put('history', e); sinceAsk++; while (past.length > 400) db.del('history', past.shift().id); if (thor()) { if (!view.open) view.i = past.length - 1; render(); } }
-function keepReady(at, h) { ready.set(at, h); readyDirty = true; }
+function keepReady(at, h) { ready.set(at, h); readyDirty = true; for (const e of past) if (e.at === at) e.help = h; }
 async function saveReady() { if (readyDirty && game) { readyDirty = false; await db.put('saves', [...ready], game.id + ':script'); } }
 setInterval(saveReady, 4000);
 function remember(t, grew) {
@@ -180,7 +181,7 @@ async function requestHelp(e, ahead, model = set.model) {
       const why = 'A dictionary check found problems:\n' + odd.map((w) => `- "${w.t}" as ${w.k} (${w.r}): ${dict.problem(w) === 'unknown' ? 'this word does not exist' : 'the reading does not match the kana on screen or the dictionary'}.${dict.hints(w.t) ? ' Real words that fit the start of the kana: ' + dict.hints(w.t) : ''}`).join('\n') + '\nLook at the screenshot again, fix the word borders, spellings and meanings, correct the translation to match, and give the complete answer again.';
       try { const again = await translate({ ...ask, retry: { raw: h.raw, why } }, set.apiKey, null, job.ctl.signal); spent(again.usage, 0, model); if (again.lines.flatMap((l) => l.words).filter(dict.problem).length <= odd.length) h = again; } catch (err) { if (job.ctl.signal.aborted) throw err; }
     }
-    delete h.raw; if (exact) { named(h, exact); keepReady(e.at, h); } e.help = h; if (job.ctl.signal.aborted) return; await db.put('history', e);
+    delete h.raw; if (exact) { tidy(h, script.names); named(h, exact); keepReady(e.at, h); } e.help = h; if (job.ctl.signal.aborted) return; await db.put('history', e);
     for (const o of past.slice(-30)) if (o !== e && !usable(o.help) && (e.at ? o.at === e.at : o.sig && e.sig && compare(o, e) === 'same')) { o.help = h; db.put('history', o); }
   } catch (err) {
     if (job.ctl.signal.aborted) return;
@@ -319,6 +320,7 @@ async function menu() {
   if (!game) return home(); if (view.open) close(); main = 'game';
   const st = await Promise.all([1, 2, 3].map((n) => db.get('saves', `${game.id}:state${n}`))), run = !!core;
   const when = (s) => (s ? new Date(s.t).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : 'Empty');
+  if (script) await dict.load(); if (!game) return;
   const done = script ? script.list.length - missing().length : 0, all = script?.list.length;
   await jiten.load().catch(() => {}); const j = game.demo ? null : jiten.match(game.name, game.system); let about = j ? `${levelOf(j)}, ${long(j.chars)}` : '';
   if (j && wk.on()) { const s = await jiten.words(j.id).then(jiten.score).catch(() => null); if (s) about += `. You know ${s.pct}% of its most used words.`; }
@@ -327,7 +329,7 @@ async function menu() {
     run ? row('Continue', closeOverlay, '', 'main') : row('Play', () => launch(), game.used ? `Last played ${ago(game.used)}` : game.system.toUpperCase(), 'main'),
     ...(run ? [1, 2, 3].map((n) => el('div', { className: 'two' }, row(`Save ${n}`, async () => { await db.put('saves', { t: Date.now(), data: core.saveState() }, `${game.id}:state${n}`); closeOverlay(); toast(`Saved in ${n}`); }, when(st[n - 1])), row(`Load ${n}`, () => { if (!st[n - 1]) return toast('Nothing saved here yet'); core.loadState(st[n - 1].data); watcher.reset(); closeOverlay(); toast(`Loaded ${n}`); })))
       : st.map((x, i) => x && row(`Play from save ${i + 1}`, () => launch(x.data), when(x)))),
-    script ? row('Prepare the whole game', () => preparePage(), done === all ? '100% ready: help without waiting, also offline' : done ? `${percent(done, all)} ready` : 'Exact text, help without waiting, also offline') : null,
+    script ? row('Prepare the whole game', () => preparePage(), done === all ? '100% ready: help without waiting, also offline' : !never() ? `Ready, ${all - done} could be better` : done ? `${percent(done, all)} ready` : 'Exact text, help without waiting, also offline') : null,
     past.length || run ? row('Review dialogue', () => reviewPage(), 'Read past scenes with their translation') : null, j ? row('Words to learn first', () => gamePage(j, menu), 'Its most used words') : null, row('Saved words', wordsPage), row('Notes for the translator', notesPage, 'Names and ways of speaking in this game'), row('Settings', settingsPage),
     run ? row('Restart game', () => { core.reset(); watcher.reset(); closeOverlay(); }) : null, row('Home', home, 'Back to the start screen to open another game')].filter(Boolean), run ? closeOverlay : home);
 }
@@ -338,40 +340,46 @@ function notesPage() {
 }
 /* ---------- prepare a whole known game in advance ---------- */
 let batch = null; // { stop, done, note }
-const missing = () => script.list.map((v, i) => i).filter((i) => !usable(ready.get(script.list[i].at)));
+// ready means: the game's exact text, whole sentences, every translation there. Doubtful words are asked again once (answers from before version 2), and with game.best everything is redone by that model.
+const good = (h, v) => usable(h) && faithful(h.lines, v) && whole(h) && (h.v >= 2 || !h.lines.some((l) => l.words.some(dict.problem))) && (!game.best || h.m === game.best);
+const missing = () => script.list.map((v, i) => i).filter((i) => !good(ready.get(script.list[i].at), script.list[i]));
+const never = () => script.list.filter((v) => !usable(ready.get(v.at))).length;
 async function prepareAll(tell) {
-  const me = batch = { stop: false, note: '' }, g = game, todo = missing(), groups = []; await dict.load();
-  for (let i = 0; i < todo.length;) { const s = []; let n = 0; while (i < todo.length && s.length < 10 && n < 260) { s.push(todo[i]); n += script.list[todo[i]].text.length; i++; } groups.push(s); }
+  const me = batch = { stop: false, note: '' }, g = game, groups = []; await dict.load(); const todo = missing(), model = g.best || set.model;
+  for (let i = 0; i < todo.length;) { const s = []; let n = 0; while (i < todo.length && s.length < 10 && n < 260 && (!s.length || todo[i] - s.at(-1) < 4)) { s.push(todo[i]); n += script.list[todo[i]].text.length; i++; } groups.push(s); }
   const L = langs(), all = script.list; let lock = null;
   // a sleeping screen would cut the connection
   const awake = async () => { try { if (!document.hidden && !me.stop) lock = await navigator.wakeLock?.request('screen'); } catch { /* not allowed now */ } }; awake(); document.addEventListener('visibilitychange', awake);
   const last = new Map(), ask = async (s) => {
-    const r = await translate({ model: set.model, langs: L, game: script.title, notes: [g.notes, script?.about].filter(Boolean).join(' '), before: [], script: { batch: s.map((i) => all[i]) } }, set.apiKey); spent(r.usage, 0, set.model, s.length);
+    const r = await translate({ model, langs: L, game: script.title, notes: [g.notes, script?.about].filter(Boolean).join(' '), before: [], script: { batch: s.map((i) => all[i]), near: all.slice(Math.max(0, s[0] - 3), s[0]) } }, set.apiKey); spent(r.usage, 0, model, s.length);
     if (game !== g) return [];
-    for (const x of r.speeches) { const i = s.length === 1 ? s[0] : s[x.n - 1], v = all[i]; if (!v) continue; if (!faithful(x.lines, v)) { if (s.length === 1) last.set(i, x.lines); continue; } const h = { lines: x.lines, langs: L }; named(h, v); if (h.lines.flatMap((l) => l.words).some(dict.problem)) h.doubt = true; keepReady(v.at, h); }
-    return s.filter((i) => !usable(ready.get(all[i].at)));
+    for (const x of r.speeches) { const i = s.length === 1 ? s[0] : s[x.n - 1], v = all[i]; if (!v) continue; if (!faithful(x.lines, v)) { if (s.length === 1) last.set(i, x.lines); continue; } const h = tidy({ lines: x.lines, langs: L, v: 2, m: model }, script.names); if (!whole(h)) continue; for (const l of h.lines) l.text = v.text; named(h, v); keepReady(v.at, h); }
+    return s.filter((i) => !good(ready.get(all[i].at), all[i]));
   };
   const { aside, error } = await runAll({ groups, ask, job: me, tell });
   document.removeEventListener('visibilitychange', awake); lock?.release().catch(() => {}); if (batch === me) batch = null; const asked = me.stop && !error; me.stop = true; if (game !== g) return;
   // last resort: the game's exact text with the translation, without separate words
-  let plain = 0; for (const i of aside) { const v = all[i], a = last.get(i); if (!a?.length || !L.every((l) => a.some((x) => x[l]))) continue; const h = { langs: L, lines: [{ speaker: '', text: v.text, note: L[0] === 'fr' ? 'Les mots de cette phrase n’ont pas pu être séparés.' : 'The words of this line could not be separated.', words: v.text.split(/([\s　]+)/).filter(Boolean).map((t) => ({ t, k: t, r: t, d: t, c: false, ...Object.fromEntries(L.map((l) => [l, ''])) })), ...Object.fromEntries(L.map((l) => [l, a.map((x) => x[l]).filter(Boolean).join(' ')])) }] }; named(h, v); keepReady(v.at, h); plain++; }
+  let plain = 0; for (const i of aside) { const v = all[i], a = last.get(i); if (!a?.length || !L.every((l) => a.some((x) => x[l]))) continue; const h = { langs: L, v: 2, m: model, lines: [{ speaker: '', text: v.text, note: L[0] === 'fr' ? 'Les mots de cette phrase n’ont pas pu être séparés.' : 'The words of this line could not be separated.', words: v.text.split(/([\s　]+)/).filter(Boolean).map((t) => ({ t, k: t, r: t, d: t, c: false, ...Object.fromEntries(L.map((l) => [l, ''])) })), ...Object.fromEntries(L.map((l) => [l, a.map((x) => x[l]).filter(Boolean).join(' ')])) }] }; named(h, v); keepReady(v.at, h); plain++; }
   const out = aside.length - plain;
   g.why = error ? `Stopped: ${error.message} What is ready is saved.` : out && !asked ? `Finished, except ${out} ${out === 1 ? 'speech' : 'speeches'} Claude did not answer properly. Continue asks again.` : '';
   if (error) toast('The preparation stopped. Its page says why.'); else if (!asked) toast('The whole game is prepared'); tell(g.why);
 }
 // the answer must contain the game's text, nothing else
 const faithful = (lines, v) => bare(lines.map((l) => l.words.map((w) => w.t).join('')).join('')) === bare(v.text);
-function preparePage(note = game?.why || '') {
-  if (!script) return menu(); const all = script.list.length, left = missing().length, done = all - left, L = langs().length, usd = left * (set.model.includes('haiku') ? 0.00016 : 0.0032) * (L > 1 ? 1.4 : 1);
+async function preparePage(note = game?.why || '') {
+  if (!dict.ready()) { const g = game; await dict.load(); if (game !== g) return; }
+  if (!script) return menu(); const all = script.list.length, left = missing().length, done = all - left, L = langs().length, usd = (n, m) => `About $${Math.max(0.01, n * (m.includes('haiku') ? 0.00012 : 0.002) * (L > 1 ? 1.4 : 1)).toFixed(2)}`, first = never(), using = game.best || set.model;
   const met = new Map(); for (const h of ready.values()) if (usable(h)) for (const l of h.lines) for (const w of l.words) if (w.c && !dict.problem(w)) { const m = met.get(w.d) || { w, l, n: 0 }; m.n++; met.set(w.d, m); }
   const know = [...met.values()], known = know.filter((m) => wk.status(m.w) === 'known').length, learn = know.filter((m) => !wk.on() || wk.status(m.w) === 'new').sort((a, b) => b.n - a.n).slice(0, 50);
   const bar = el('div', { className: 'gauge' }, el('i')); bar.firstChild.style.width = done / all * 100 + '%';
-  const count = el('p', { className: 'tr', textContent: `${percent(done, all)} ready: ${done} of ${all} speeches.` }), msg = el('p', { className: /^Stopped/.test(note) ? 'err' : 'tr', textContent: batch ? batch.note : note });
-  const tell = (end) => { if (!count.isConnected) return; if (end !== undefined) return preparePage(end); const d = all - missing().length; count.textContent = `${percent(d, all)} ready: ${d} of ${all} speeches.`; bar.firstChild.style.width = d / all * 100 + '%'; msg.textContent = batch?.note || ''; };
+  const state = (d) => (never() || d === all ? `${percent(d, all)} ready: ${d} of ${all} speeches.` : `All ${all} speeches can be used. ${percent(d, all)} are up to the current quality.`);
+  const count = el('p', { className: 'tr', textContent: state(done) }), msg = el('p', { className: /^Stopped/.test(note) ? 'err' : 'tr', textContent: batch ? batch.note : note });
+  const tell = (end) => { if (!count.isConnected) return; if (end !== undefined) return preparePage(end); const d = all - missing().length; count.textContent = state(d); bar.firstChild.style.width = d / all * 100 + '%'; msg.textContent = batch?.note || ''; };
   if (batch) batch.tell = tell;
-  const go = batch ? row('Pause', () => { batch.stop = true; go.firstChild.data = 'Finishing the current lines…'; }, 'What is ready stays ready', 'main') : left ? row(done ? 'Continue' : 'Start', () => { if (!set.apiKey) return settingsPage(); game.why = ''; prepareAll((e) => batch?.tell ? batch.tell(e) : preparePage.last?.(e)); preparePage(); }, `About $${Math.max(0.01, usd).toFixed(2)}. You can play meanwhile.`, 'main') : null;
+  const go = batch ? row('Pause', () => { batch.stop = true; go.firstChild.data = 'Finishing the current lines…'; }, 'What is ready stays ready', 'main') : left ? row(!first ? game.best ? 'Continue the better version' : `Improve ${left} weak ${left === 1 ? 'line' : 'lines'}` : done ? 'Continue' : 'Start', () => { if (!set.apiKey) return settingsPage(); game.why = ''; prepareAll((e) => batch?.tell ? batch.tell(e) : preparePage.last?.(e)); preparePage(); }, `${usd(left, using)}. ${first ? 'You can play meanwhile.' : 'What is there now stays usable meanwhile.'}`, 'main') : null;
   preparePage.last = tell;
-  showPage([el('h1', { textContent: script.title }), count, bar, msg, go,
+  const best = 'claude-sonnet-5-6', better = !batch && !first && set.apiKey && !(game.best || set.model).includes('sonnet') ? row('Redo everything with the stronger model', () => { game.best = best; db.put('games', game); preparePage(''); }, `${usd(all, best)}, for more careful translations. Asks before it starts.`) : !batch && game.best && left ? row('Keep what is ready instead', () => { delete game.best; db.put('games', game); preparePage(''); }) : null;
+  showPage([el('h1', { textContent: script.title }), count, bar, msg, go, better,
     know.length ? el('p', { className: 'tr', textContent: wk.on() ? `You know ${Math.round(known / know.length * 100)}% of the ${know.length} different words found so far.` : `${know.length} different words found so far.` }) : null,
     learn.length ? el('p', { className: 'who', textContent: wk.on() ? 'Most useful new words' : 'Most frequent words' }) : null, ...learn.map((m) => el('div', { className: 'freq' }, wordRuby(m.w, 'b'), el('span', { textContent: langs().map((g) => m.w[g]).filter(Boolean).join(' / ') }), el('small', { textContent: m.n + '×' })))].filter(Boolean), menu);
 }
