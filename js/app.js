@@ -13,10 +13,12 @@ import { run as runAll, bare, percent } from './prepare.js';
 import * as db from './store.js';
 import { $, el, row, ruby, wordRuby, framed, marked, chooser, YN, ago, studio, levelOf, long, credit, jlptCredit } from './ui.js';
 import { pages, LEVELS } from './words.js';
+import { phone, work, onInstall, installRow, backButton, reminders, badge } from './phone.js';
 
-const VERSION = '2026-12-31.9'; // keep the same as version.txt
+const VERSION = '2026-12-31.10'; // keep the same as version.txt
 const set = db.loadSettings();
 const stage = $('#stage'), panel = $('#panel'), overlay = $('#overlay'), canvas = $('#game'), ctx = canvas.getContext('2d', { alpha: false });
+let newer = false; // a newer version is online
 let script = null, ready = new Map(), readyDirty = false; // exact text of a known game, and its prepared help by address
 let game = null, core = null, pack = null, watcher = null, past = [], words = new Map();
 const view = { open: false, i: -1, step: 0, sel: 0, error: '', live: true };
@@ -29,7 +31,7 @@ let toastT; function toast(t) { const n = $('#toast'); n.textContent = t; n.clas
 const keep = () => db.saveSettings(set);
 function keyName(c) { return ({ Space: 'Space', Escape: 'Esc', BracketLeft: '[', BracketRight: ']', ShiftRight: 'Right Shift', ShiftLeft: 'Left Shift', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' })[c] || c.replace(/^(Key|Digit)/, ''); }
 let padSeen = false;
-const label = (a) => (padSeen ? ({ step: 'R2', full: 'L2', a: 'A', b: 'B', older: 'Right stick' })[a] : keyName(set.keys[a]));
+const label = (a) => (phone && !padSeen ? '' : padSeen ? ({ step: 'R2', full: 'L2', a: 'A', b: 'B', older: 'Right stick' })[a] : keyName(set.keys[a]));
 function spent(u, ms, model, n = 1) {
   const k = 'yomikomi:spent'; let s = { n: 0, usd: 0 }; try { s = JSON.parse(localStorage.getItem(k)) || s; } catch { /* none yet */ }
   if (u) { s.n += n; if (ms) s.ms = [...(s.ms || []), Math.round(ms)].slice(-20); const [i, o] = model.includes('haiku') ? [0.1, 0.5] : [2, 10]; s.usd += (u.in * i + u.out * o) / 1e6; try { localStorage.setItem(k, JSON.stringify(s)); } catch { /* private window */ } }
@@ -275,8 +277,10 @@ function bandImg(h) { const c = el('canvas', { width: h.w, height: h.bottom - h.
 let backTo = null;
 // the title and a way back stay in view while the page scrolls
 function topped(nodes, back) { nodes = nodes.filter(Boolean); if (!back || nodes[0]?.tagName !== 'H1') return nodes; return [el('div', { className: 'top' }, el('button', { className: 'small back', textContent: '◀ Back', onclick: () => backTo?.() }), nodes[0]), ...nodes.slice(1)]; }
-function showPage(nodes, back) { nodes = framed(topped(nodes, back)); backTo = back; overlay.replaceChildren(el('div', { className: 'page' }, ...nodes)); overlay.classList.add('on'); overlay.scrollTop = 0; ($('button.row,.tile', overlay) || $('.back', overlay))?.focus({ preventScroll: true }); releaseAll(); node?.port.postMessage('clear'); }
-function closeOverlay() { overlay.classList.remove('on'); overlay.replaceChildren(); document.activeElement?.blur(); releaseAll(); }
+// on a phone, its own back button: a page back, or the menu while playing
+const track = phone ? backButton(() => (overlay.classList.contains('on') ? backTo : core ? (view.open ? () => { close(); track(true); } : menu) : null)) : () => {};
+function showPage(nodes, back) { track(!!back); nodes = framed(topped(nodes, back)); backTo = back; overlay.replaceChildren(el('div', { className: 'page' }, ...nodes)); overlay.classList.add('on'); overlay.scrollTop = 0; ($('button.row,.tile', overlay) || $('.back', overlay))?.focus({ preventScroll: true }); releaseAll(); node?.port.postMessage('clear'); }
+function closeOverlay() { track(!!core); overlay.classList.remove('on'); overlay.replaceChildren(); document.activeElement?.blur(); releaseAll(); }
 let main = 'home'; // the page that Settings, words and backups return to
 const goBack = () => (main === 'game' && game ? menu : home)(), leave = () => (core ? closeOverlay : menu)();
 // what Yomikomi can play today
@@ -286,7 +290,8 @@ async function home() {
   const n = (await shelf()).length;
   showPage([el('img', { className: 'logo', src: 'icon.svg', alt: '' }), el('div', { className: 'mark', textContent: '読み込み' }), el('p', { textContent: 'Play old games. Learn Japanese.' }), plays(),
     set.demo ? row('Try the demo', demo, 'No game or API key needed') : null, row('Start a game', () => gamesPage(), n ? `${n} ${n === 1 ? 'game' : 'games'}` : 'Add your NES and SNES games', 'main'),
-    row('Word training', () => trainPage(), waiting ? `${waiting} ${waiting === 1 ? 'review' : 'reviews'} waiting` : 'Learn the words of your games before you play them'), row('Find a game', () => findPage(), 'Levels, and how many of the words you know'), row('Saved words', wordsPage), row('Settings', settingsPage), row('Backup', backupPage), studio()].filter(Boolean), core ? closeOverlay : null);
+    row('Word training', () => trainPage(), waiting ? `${waiting} ${waiting === 1 ? 'review' : 'reviews'} waiting` : 'Learn the words of your games before you play them'), row('Find a game', () => findPage(), 'Levels, and how many of the words you know'), row('Saved words', wordsPage), row('Settings', settingsPage), row('Backup', backupPage),
+    phone ? installRow(home) : null, phone && newer ? row('New version: tap to update', update, '', 'main') : null, studio()].filter(Boolean), core ? closeOverlay : null);
   $('.page').classList.add('home');
 }
 const CONSOLES = { nes: 'Famicom', snes: 'Super Famicom', gba: 'Game Boy Advance', gb: 'Game Boy', ps1: 'PlayStation' };
@@ -432,19 +437,14 @@ function reviewPage(at) {
   showPage([head, scene.length ? null : el('p', { className: 'tr', textContent: 'Play for a while. The dialogue you see is recorded and waits for you here.' }), todo.length ? go : null, el('div', { className: 'script' }, ...nodes.values())].filter(Boolean), leave);
   if (!todo.length) $('.say', overlay)?.focus({ preventScroll: true });
 }
-// lines from the player's own prepared copies, to show a word where it is used
-async function linesOf(list) {
-  const out = new Map(), games = await db.all('games');
-  for (const g of list) { const mine = games.find((x) => jiten.match(x.name, x.system)?.id === g.id || (game && x.id === game.id && script && g.own));
-    for (const [, h] of (mine && await db.get('saves', mine.id + ':script')) || []) for (const l of h.lines) for (const w of l.words) if (w.c && !out.has(w.d)) out.set(w.d, { t: l.words.map((x) => x.t).join(''), w: w.t, tr: l.en || l.fr || '', fr: w.fr || '' }); }
-  return out;
-}
 const choice = chooser(set, () => render());
-const { trainPage, knowPage } = pages({ set, toast, showPage, home, linesOf, reminder, render: () => render(), settings: () => settingsPage(), shelf: () => shelf(), extra: () => (app ? [] : [el('p', { className: 'when' }, 'On your phone, open ', el('a', { href: 'train/', textContent: 'the training page' }), ' and add it to your home screen.')]) });
+const { trainPage, knowPage } = pages({ set, toast, showPage, home, playing: () => script && game?.id, reminder, render: () => render(), settings: () => settingsPage(), extra: () => (app || phone ? [] : [el('p', { className: 'when' }, 'On your phone, open ', el('a', { href: 'train/', textContent: 'the training page' }), ' and add it to your home screen.')]) });
 /* ---------- reminders of reviews ---------- */
 const LAST = 'yomikomi:reminded', canRemind = () => !!app?.remind || 'Notification' in globalThis;
 const wantsReminders = () => set.remind && (app?.remind || globalThis.Notification?.permission === 'granted');
+const nudges = phone && work('sw.js', './') ? reminders({ choice, set, keep, toast }) : null;
 function reminder(again) {
+  if (nudges) return nudges.setting(again);
   if (!canRemind()) return null; const x = choice('Remind me of reviews', 'remind', YN, app ? 'When at least 5 words are waiting, never at night' : 'When at least 5 words are waiting, while Yomikomi is open in a tab'), s = x.querySelector('select'); s.value = String(!!wantsReminders());
   s.addEventListener('change', async () => { if (set.remind && !app && await Notification.requestPermission() !== 'granted') { set.remind = false; keep(); toast('Notifications are blocked for this site in your browser.'); } if (app) schedule(); again(); }); return x;
 }
@@ -452,7 +452,7 @@ const reviewText = (n) => `${n} ${n === 1 ? 'word is' : 'words are'} ready for r
 // the Android app wakes up by itself; a web page can only do this while it is open
 function schedule() { if (!app?.remind) return; const at = set.remind ? srs.remindAt(Date.now(), +localStorage.getItem(LAST) || 0) : null; app.remind(at || 0, at ? reviewText(srs.due(at).length) : ''); }
 function tick() {
-  const n = srs.due().length; document.title = n ? `(${n}) Yomikomi` : 'Yomikomi'; if (app || !wantsReminders()) return;
+  const n = srs.due().length; document.title = n ? `(${n}) Yomikomi` : 'Yomikomi'; if (nudges) { badge(); return nudges.nudge(); } if (app || !wantsReminders()) return;
   const now = Date.now(), at = srs.remindAt(now, +localStorage.getItem(LAST) || 0); if (!document.hidden || at == null || at > now) return;
   localStorage.setItem(LAST, now); const m = new Notification('Yomikomi', { body: reviewText(n), icon: 'icon.svg', tag: 'reviews' }); m.onclick = () => { focus(); m.close(); if (!core || overlay.classList.contains('on')) trainPage(); };
 }
@@ -467,7 +467,7 @@ function settingsPage() {
     choice('Prepare help while I play', 'ahead', [['auto', 'When I use it often'], ['always', 'Always'], ['off', 'Never']], 'Faster, but also pays for text you skip'),
     choice('Model', 'model', [['claude-haiku-5-5', 'Haiku 5.5 (fast)'], ['claude-sonnet-5-6', 'Sonnet 5.6 (stronger)']], 'Sonnet costs much more per screen'),
     choice('Panel position', 'panel', [['bottom', 'Bottom'], ['top', 'Top'], ['auto', 'Away from the text']], 'Retroid screen'), choice('Panel side', 'side', [['right', 'Right'], ['left', 'Left']], 'Phone sideways'),
-    choice('Pause while reading on two screens', 'thorPause', YN), choice('Swap A with B, X with Y', 'swap', YN, 'For controllers with the other layout'), choice('Button hints', 'hints', YN), choice('Large text', 'big', YN), choice('Demo on the start screen', 'demo', YN), el('div', { className: 'set' }, 'Volume', vol), app ? null : row('Change keys', () => keysDialog()), row('Backup', backupPage, 'Save or restore your progress and words'), el('p', { className: 'when', textContent: `Version ${VERSION}${speed.ms ? `. The game takes ${speed.ms.toFixed(1)} ms per frame; under 16 is full speed.` : ''}` }), studio()].filter(Boolean), goBack);
+    choice('Pause while reading on two screens', 'thorPause', YN), choice('Swap A with B, X with Y', 'swap', YN, 'For controllers with the other layout'), choice('Button hints', 'hints', YN), choice('Large text', 'big', YN), choice('Demo on the start screen', 'demo', YN), el('div', { className: 'set' }, 'Volume', vol), app || phone ? null : row('Change keys', () => keysDialog()), row('Backup', backupPage, 'Save or restore your progress and words'), el('p', { className: 'when', textContent: `Version ${VERSION}${speed.ms ? `. The game takes ${speed.ms.toFixed(1)} ms per frame; under 16 is full speed.` : ''}` }), studio()].filter(Boolean), goBack);
 }
 function wordsPage() {
   const list = [...words.values()].sort((a, b) => b.t - a.t), g = langs();
@@ -574,7 +574,19 @@ globalThis.yomiPad = (list) => { if (list) sound(); usePad(new Set(list.split(',
 globalThis.yomiPicked = async (what, name) => { try { const f = new File([await (await fetch('picked?' + Date.now())).blob()], name); await (what === 'restore' ? restoreFile : openFile)(f); } catch (e) { console.error(e); toast('This file could not be read.'); } };
 globalThis.yomiFolder = (list) => foundPage(list.map((x, i) => ({ ...x, file: async () => new File([await (await fetch(`picked?i=${i}&${Date.now()}`)).blob()], x.name) })));
 globalThis.yomiSaved = (ok) => toast(ok ? 'Backup exported' : 'The backup could not be saved.');
-for (const b of document.querySelectorAll('#touch button')) {
+// the four directions work as one pad: the thumb may slide from one to another, and between two for a diagonal
+{
+  const pad4 = $('.dpad'), now = new Set(); let id = null;
+  const aim = (e) => {
+    const r = pad4.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 2 - 1, y = (e.clientY - r.top) / r.height * 2 - 1, far = Math.hypot(x, y) > 0.22, s = Math.max(Math.abs(x), Math.abs(y)) * 0.45, next = new Set();
+    if (far) { if (x < -s) next.add('left'); if (x > s) next.add('right'); if (y < -s) next.add('up'); if (y > s) next.add('down'); }
+    for (const d of [...now]) if (!next.has(d)) { now.delete(d); release('touch', d); } for (const d of next) if (!now.has(d)) { now.add(d); press('touch', d); }
+    for (const b of pad4.children) b.classList.toggle('down', now.has(b.dataset.b));
+  };
+  const end = (e) => { if (e.pointerId !== id) return; id = null; for (const d of now) release('touch', d); now.clear(); for (const b of pad4.children) b.classList.remove('down'); };
+  pad4.onpointerdown = (e) => { if (id !== null) return; e.preventDefault(); id = e.pointerId; pad4.setPointerCapture(id); sound(); aim(e); }; pad4.onpointermove = (e) => { if (e.pointerId === id) aim(e); }; pad4.onpointerup = pad4.onpointercancel = end;
+}
+for (const b of document.querySelectorAll('#touch button:not(.dpad button)')) {
   const n = b.dataset.b || b.dataset.do;
   b.onpointerdown = (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); b.classList.add('down'); sound(); press('touch', n); }; b.onpointerup = b.onpointercancel = () => { b.classList.remove('down'); release('touch', n); };
 }
@@ -584,7 +596,7 @@ let checked = 0;
 async function checkUpdate() {
   if (app) return;
   if (Date.now() - checked < 6e4) return; checked = Date.now();
-  try { const r = await fetch('version.txt', { cache: 'no-store' }); if (!r.ok) return; const v = (await r.text()).trim(); if (v && v !== VERSION) { const b = $('#update'); b.hidden = false; b.onclick = update; } } catch { /* offline */ }
+  try { const r = await fetch('version.txt', { cache: 'no-store' }); if (!r.ok) return; const v = (await r.text()).trim(); if (v && v !== VERSION) { const b = $('#update'); b.hidden = false; b.onclick = update; newer = true; if (phone && $('.home')) home(); } } catch { /* offline */ }
 }
 async function update() {
   $('#update').textContent = 'Updating…'; await keepSave();
@@ -593,10 +605,14 @@ async function update() {
 }
 
 /* ---------- page around the preview ---------- */
-function fit() { if (app) return fill(); const f = $('#frame'), d = $('#desk'); f.style.zoom = 1; const k = Math.min((d.clientWidth - 32) / f.offsetWidth, (innerHeight - $('#bar').offsetHeight - 32) / f.offsetHeight); f.style.zoom = Math.max(0.4, Math.min(k, 2.6)); }
+function fit() { if (app || phone) return fill(); const f = $('#frame'), d = $('#desk'); f.style.zoom = 1; const k = Math.min((d.clientWidth - 32) / f.offsetWidth, (innerHeight - $('#bar').offsetHeight - 32) / f.offsetHeight); f.style.zoom = Math.max(0.4, Math.min(k, 2.6)); }
 // in the app the page is the whole screen, laid out for its shape
-function fill() { const w = screen.width, h = screen.height, d = w < h ? 'portrait' : w / h < 1.55 ? 'rp2s' : 'landscape'; if (set.device !== d) { set.device = d; render(); } const f = $('#frame'); f.style.zoom = 1; f.style.zoom = Math.min(w / f.offsetWidth, h / f.offsetHeight); }
-if (app) document.body.classList.add('app');
+function fill() {
+  const w = app ? screen.width : document.documentElement.clientWidth, h = app ? screen.height : document.documentElement.clientHeight, d = w < h ? 'portrait' : w / h < 1.55 ? 'rp2s' : 'landscape'; if (set.device !== d) { set.device = d; render(); } stage.style.height = d === 'portrait' && phone ? `${Math.max(680, Math.min(900, Math.floor(390 * h / w)))}px` : '';
+  const f = $('#frame'); f.style.zoom = 1; f.style.zoom = Math.min(w / f.offsetWidth, h / f.offsetHeight); }
+if (app || phone) document.body.classList.add('app');
+// Android greys out files of kinds it does not know, so there every file can be chosen; unsuitable ones are refused later
+if (phone) { document.body.classList.add('phone'); $('#file').removeAttribute('accept'); $('#restore').removeAttribute('accept'); onInstall(() => { if ($('.home')) home(); }); }
 $('#device').onchange = (e) => { set.device = e.target.value; keep(); e.target.blur(); render(); fit(); };
 $('#keysBtn').onclick = () => keysDialog(); addEventListener('resize', fit);
 const listed = (files) => [...files].map((f) => ({ name: f.name, size: f.size, file: () => f }));
@@ -621,7 +637,7 @@ async function gamesPage() {
       : [...list.map((g) => row(g.name, () => openGame(g), info(g), 'game')), row('+ Add games', () => addPage(), 'Files, or a whole folder')]), look, art && list.length ? el('p', { className: 'when', textContent: 'Covers come from the libretro thumbnails collection on the internet, which can see which covers are asked for. They belong to the games\' publishers.' }) : null].filter(Boolean), home);
 }
 const GAME = /\.(sfc|smc|swc|fig|nes|zip)$/i, size = (n) => (n < 1e6 ? Math.max(1, Math.round(n / 1e3)) + ' KB' : Math.round(n / 1e6) + ' MB');
-const addPage = () => showPage([el('h1', { textContent: 'Add games' }), el('p', { className: 'tr', textContent: 'Yomikomi plays games of these consoles for now:' }), plays(), row('Choose files', () => pickFile('file'), '.nes, .sfc or .smc, also inside a .zip', 'main'), app || 'webkitdirectory' in $('#folder') ? row('Scan a folder', () => pickFile('folder'), 'Also looks in the folders inside it') : null, el('p', { className: 'when', textContent: `${app ? '' : 'You can also drop files onto this page. '}Games are copied into Yomikomi and are never sent anywhere.` }), el('p', { className: 'when', textContent: 'Planned, not ready yet: Game Boy Advance, then PlayStation.' })].filter(Boolean), gamesPage);
+const addPage = () => showPage([el('h1', { textContent: 'Add games' }), el('p', { className: 'tr', textContent: 'Yomikomi plays games of these consoles for now:' }), plays(), row('Choose files', () => pickFile('file'), '.nes, .sfc or .smc, also inside a .zip', 'main'), app || 'webkitdirectory' in $('#folder') ? row('Scan a folder', () => pickFile('folder'), 'Also looks in the folders inside it') : null, el('p', { className: 'when', textContent: `${app || phone ? '' : 'You can also drop files onto this page. '}Games are copied into Yomikomi and are never sent anywhere.` }), el('p', { className: 'when', textContent: 'Planned, not ready yet: Game Boy Advance, then PlayStation.' })].filter(Boolean), gamesPage);
 // found: [{ name, size, file() }]
 function foundPage(found) {
   found = found.filter((f) => GAME.test(f.name) && !f.name.startsWith('.') && f.size < 64e6).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 2000);

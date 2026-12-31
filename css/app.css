@@ -72,7 +72,7 @@ rt { font-size: 11px; color: var(--dim); } .big rt { font-size: 13px; }
 #toast { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); background: var(--red); color: #fff; border-radius: 0; padding: 5px 12px; font-size: 13px; opacity: 0; transition: opacity .15s; pointer-events: none; max-width: 92%; } #toast.on { opacity: 1; }
 #touch { display: none; } .dev-portrait #touch, .dev-landscape #touch { display: block; } .dev-landscape.reading #touch { display: none; }
 #touch button { position: absolute; background: #3b2a27; color: #fff; border: 0; font-size: 15px; touch-action: none; user-select: none; } #touch button:active, #touch .down { background: #c08a1e; }
-.dpad, .face { position: absolute; width: 138px; height: 138px; } .dpad button, .face button { width: 46px; height: 46px; } .dpad button { border-radius: 0; } .face button { border-radius: 50%; }
+.dpad { touch-action: none; } .dpad, .face { position: absolute; width: 138px; height: 138px; } .dpad button, .face button { width: 46px; height: 46px; } .dpad button { border-radius: 0; } .face button { border-radius: 50%; }
 .dpad [data-b=up], .face [data-b=x] { left: 46px; top: 0; } .dpad [data-b=down], .face [data-b=b] { left: 46px; top: 92px; } .dpad [data-b=left], .face [data-b=y] { left: 0; top: 46px; } .dpad [data-b=right], .face [data-b=a] { left: 92px; top: 46px; }
 #touch .sh { width: 72px; height: 36px; border-radius: 0; } #touch .mid button, #touch .help button { position: static; border-radius: 0; padding: 7px 10px; font-size: 13px; } .mid, .help { position: absolute; display: flex; gap: 8px; } #touch .help button { background: var(--red); color: #fff; font-size: 16px; min-width: 56px; min-height: 44px; }
 .dev-portrait .dpad { left: 18px; top: 440px; } .dev-portrait .face { right: 18px; top: 440px; } .dev-portrait .l { left: 18px; top: 330px; } .dev-portrait .r { right: 18px; top: 330px; } .dev-portrait .help { left: 0; right: 0; top: 326px; justify-content: center; } .dev-portrait .mid { left: 0; right: 0; top: 640px; justify-content: center; }
@@ -91,3 +91,6 @@ body.app { background: #000; overflow: hidden; } .app #bar { display: none; } .a
 .pad { height: 13px; width: auto; vertical-align: -2px; margin-right: 6px; display: inline-block; }
 .studio { width: 64px; height: 80px; margin: 22px auto 14px; background: var(--ink); -webkit-mask: url(../studio.svg) center / contain no-repeat; mask: url(../studio.svg) center / contain no-repeat; }
 .page .plays { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0 0 12px; font-size: 13px; color: var(--dim); } .home .plays { justify-content: center; } .plays span { white-space: nowrap; }
+/* on a phone: the whole window, larger things to tap */
+.app.phone { min-height: 0; height: 100dvh; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; } .phone kbd:empty { display: none; }
+.phone .row { padding-top: 8px; padding-bottom: 8px; } .phone .foot { padding: 0 14px; } .phone .foot button { padding: 11px 4px; font-size: 14px; } .phone .chip { padding: 6px 10px; } .phone .set select { min-height: 38px; } .phone .back { padding: 8px 12px; }

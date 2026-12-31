@@ -2,7 +2,7 @@
 import { createRequire } from 'node:module'; import assert from 'node:assert/strict'; import fs from 'node:fs';
 const { chromium, devices } = createRequire('/opt/npm-tools/node_modules/x.js')('playwright'), OUT = process.env.SHOTS || '/tmp';
 const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome' }), phone = { ...devices['Pixel 7'], permissions: ['notifications'] }, URL = 'http://localhost:8137/train/';
-const ctx = await b.newContext(phone), pg = await ctx.newPage(), errs = [], asked = []; pg.on('pageerror', (e) => errs.push(e.message)); pg.on('console', (m) => m.type() === 'error' && errs.push(m.text())); ctx.on('request', (r) => asked.push(r.url()));
+const ctx = await b.newContext(phone), pg = await ctx.newPage(), errs = [], asked = []; pg.on('pageerror', (e) => errs.push(e.message)); pg.on('console', (m) => m.type() === 'error' && errs.push(m.text() + ' ' + m.location().url)); ctx.on('request', (r) => asked.push(r.url()));
 const shot = (n) => pg.screenshot({ path: `${OUT}/t${n}.png` }), page = () => pg.textContent('.page'), tap = (t) => pg.tap(`.row >> text=${t}`);
 await pg.goto(URL); await pg.waitForSelector('text=/Choose up to 3 games/'); await shot('1-start');
 await tap('/^What do you already know/'); await pg.waitForSelector('text=Quick check'); await pg.selectOption('select[aria-label="JLPT level"]', '5'); await pg.goBack(); await pg.waitForSelector('.brand'); // the phone's back button
@@ -28,4 +28,20 @@ await pg.setInputFiles('#restore', file('/tmp/mac.yomikomi')); await pg.waitForS
 await due(); await pg.evaluate(() => { document.dispatchEvent(new Event('x')); }); const other = await ctx.newPage(); await other.goto('about:blank'); await other.bringToFront();
 await pg.evaluate(async () => { const r = await navigator.serviceWorker.ready; Object.defineProperty(Date.prototype, 'getHours', { value: () => 12 }); r.active.postMessage('remind'); }); await pg.waitForTimeout(700);
 const notes = await pg.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => n.body)); { const h = new Date().getHours(); assert.deepEqual(notes, h >= 8 && h < 22 ? ['5 words are ready for review'] : [], 'a reminder by day, none at night'); }
+// playing on the phone as well: opens inside the same app and shares the words
+await other.close(); await pg.bringToFront(); await tap('/^Play the games too/'); await shot('7-play'); await pg.goBack(); await pg.waitForSelector('.brand'); await tap('/^Play the games too/'); await tap('/^Add it to this app/');
+await pg.waitForSelector('.home'); await pg.waitForSelector('text=/5 reviews waiting/'); await pg.waitForTimeout(400); await shot('8-full');
+const fills = async () => { const r = await pg.evaluate(() => { const b = document.querySelector('#stage').getBoundingClientRect(); return [b.left, b.top, innerWidth - b.right, innerHeight - b.bottom]; }); assert(r.every((x) => x > -3), 'nothing is cut off: ' + r); return r; }; const gap = await fills(); assert(gap[0] < 12 && gap[1] < 12, 'uses the whole screen: ' + gap);
+await tap('/^Word training/'); await pg.waitForSelector('.deck'); await tap('/^Change games/'); await pg.waitForSelector('.pick'); await pg.goBack(); await pg.waitForSelector('.deck'); await pg.goBack(); await pg.waitForSelector('.home');
+await pg.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration('./'); while (!r.active || r.active.state !== 'activated') await new Promise((ok) => setTimeout(ok, 100)); }); await pg.reload(); await pg.waitForSelector('.home'); await ctx.setOffline(true); await pg.reload(); // the player offline
+await tap('/^Try the demo/'); await pg.waitForFunction(() => yomi.core && yomi.past.length > 0, null, { timeout: 25000 }); await pg.waitForTimeout(300); await shot('9-game');
+{ // sliding on the directions, and a diagonal
+  const b = await pg.locator('.dpad').boundingBox(), go = async (type, x, y) => { await pg.evaluate(([type, x, y]) => document.querySelector('.dpad').dispatchEvent(new PointerEvent(type, { pointerId: 1, clientX: x, clientY: y, bubbles: true, cancelable: true })), [type, b.x + b.width * x, b.y + b.height * y]); return pg.evaluate(() => [...document.querySelectorAll('.dpad .down')].map((n) => n.dataset.b).sort().join()); };
+  await pg.evaluate(() => { document.querySelector('.dpad').setPointerCapture = () => {}; });
+  assert.deepEqual([await go('pointerdown', 0.1, 0.5), await go('pointermove', 0.9, 0.5), await go('pointermove', 0.9, 0.9), await go('pointerup', 0.9, 0.9)], ['left', 'right', 'down,right', '']);
+}
+await pg.tap('[data-do=step]'); await pg.waitForSelector('#panel:not([hidden]) .jp'); await pg.waitForTimeout(300); await shot('10-help'); await pg.tap('#panel .foot button'); await pg.goBack(); await pg.waitForSelector('#panel', { state: 'hidden' }); assert(await pg.evaluate(() => !document.querySelector('#overlay').classList.contains('on')), 'back closes the help first');
+await pg.goBack(); await pg.waitForSelector('text=/^Continue/'); await shot('11-menu'); await pg.goBack(); await pg.waitForFunction(() => !document.querySelector('#overlay').classList.contains('on'));
+await pg.setViewportSize({ width: 839, height: 412 }); await pg.waitForTimeout(500); await fills(); await shot('12-sideways'); await pg.tap('[data-do=step]'); await pg.waitForTimeout(500); await shot('13-sideways-help'); await pg.setViewportSize({ width: 412, height: 839 });
+await ctx.setOffline(false); await pg.goto(URL); await tap('/^Play games/'); await pg.waitForSelector('.home');
 assert.deepEqual(errs.filter((e) => !/ERR_INTERNET_DISCONNECTED/.test(e)), []); await b.close(); console.log('train ok');

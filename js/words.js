@@ -7,13 +7,21 @@ import * as db from './store.js';
 import { el, row, marked, wordRuby, chooser, YN, ago, levelOf, credit, jlptCredit } from './ui.js';
 
 export const LEVELS = { 6: 'just starting', 5: 'N5 words', 4: 'N4 words', 3: 'N3 words', 2: 'N2 words', 1: 'N1 words' };
-// ui: { set, showPage, toast, render, home, settings, shelf, linesOf, reminder, extra }
-export function pages({ set, showPage, toast, render, home, settings: settingsPage, shelf, linesOf, reminder, extra = () => [], title = 'Word training' }) {
+// ui: { set, showPage, toast, render, home, settings, playing (id of a known game that is open), reminder, extra }
+export function pages({ set, showPage, toast, render, home, settings: settingsPage, playing = () => null, reminder, extra = () => [], title = 'Word training' }) {
 const keep = () => db.saveSettings(set), choice = chooser(set, render);
 // words worth a card: known neither from WaniKani nor from here, and not being learned there already
 const fresh = (ws) => ws.filter((w) => !srs.cards.has(w.d) && !['known', 'learning'].includes(wk.status(w)));
 const isKnown = (w) => (srs.cards.get(w.d)?.stage || 0) > 0 || ['known', 'learning'].includes(wk.status(w));
 const MOST = 3;
+const shelf = async () => (await db.all('games')).filter((g) => g.have && !g.demo);
+// lines from the player's own prepared copies, to show a word where it is used
+async function linesOf(list) {
+  const out = new Map(), games = await db.all('games');
+  for (const g of list) { const mine = games.find((x) => jiten.match(x.name, x.system)?.id === g.id || (g.own && x.id === playing()));
+    for (const [, h] of (mine && await db.get('saves', mine.id + ':script')) || []) for (const l of h.lines) for (const w of l.words) if (w.c && !out.has(w.d)) out.set(w.d, { t: l.words.map((x) => x.t).join(''), w: w.t, tr: l.en || l.fr || '', fr: w.fr || '' }); }
+  return out;
+}
 async function decks() { const all = await jiten.load().catch(() => []); if (set.deck != null) { if (!set.decks.length) set.decks = [set.deck]; delete set.deck; keep(); } return set.decks.map((id) => all.find((g) => g.id === id)).filter(Boolean); }
 // one list out of several games: each game counts the same, so words that several games use come first
 function mix(lists) { const m = new Map(); lists.forEach((ws, i) => { const all = ws.reduce((n, w) => n + w.n, 0) || 1; for (const w of ws) { const o = m.get(w.d) || { ...w, n: 0, in: [] }; o.n += w.n / all; o.in.push(i); m.set(w.d, o); } }); return [...m.values()].sort((a, b) => b.n - a.n); }
