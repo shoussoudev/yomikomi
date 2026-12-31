@@ -5,10 +5,12 @@ import * as dict from './dict.js';
 import { gameFor } from './games.js';
 import * as wk from './wanikani.js';
 import * as jiten from './jiten.js';
+import * as srs from './srs.js';
+import * as jlpt from './jlpt.js';
 import { run as runAll, bare, percent } from './prepare.js';
 import * as db from './store.js';
 
-const VERSION = '2026-12-30.3'; // keep the same as version.txt
+const VERSION = '2026-12-31.1'; // keep the same as version.txt
 const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null && k !== false)); return n; };
 const set = db.loadSettings();
@@ -281,14 +283,14 @@ const row = (t, f, sub, cls = '') => el('button', { className: 'row ' + cls, onc
 let main = 'home'; // the page that Settings, words and backups return to
 const goBack = () => (main === 'game' && game ? menu : home)(), leave = () => (core ? closeOverlay : menu)();
 async function home() {
-  main = 'home'; await jiten.load().catch(() => {});
+  main = 'home'; await jiten.load().catch(() => {}); await srs.load().catch(() => {}); const waiting = srs.due().length;
   const games = (await db.all('games')).filter((g) => g.bytes).sort((a, b) => b.used - a.used);
   showPage([el('img', { className: 'logo', src: 'icon.svg', alt: '' }), el('div', { className: 'mark', textContent: '読み込み' }), el('p', { textContent: 'Play old games. Learn Japanese.' }),
     row('Open a game', () => pickFile('file'), 'NES or SNES, also inside a .zip', 'main'), row('Try the demo', demo, 'No game or API key needed'),
-    ...games.slice(0, 6).map((g) => row(g.name, () => choose(g.name + (g.system === 'nes' ? '.nes' : '.sfc'), g.bytes), [g.system.toUpperCase(), levelOf(jiten.match(g.name, g.system))].filter(Boolean).join(', '))), row('Find a game', () => findPage(), 'Levels, and how many of the words you know'), row('Saved words', wordsPage), row('Settings', settingsPage), row('Backup', backupPage)], core ? closeOverlay : null);
+    ...games.slice(0, 6).map((g) => row(g.name, () => choose(g.name + (g.system === 'nes' ? '.nes' : '.sfc'), g.bytes), [g.system.toUpperCase(), levelOf(jiten.match(g.name, g.system))].filter(Boolean).join(', '))), row('Word training', () => trainPage(), waiting ? `${waiting} ${waiting === 1 ? 'review' : 'reviews'} waiting` : 'Learn a game\'s words before you play it'), row('Find a game', () => findPage(), 'Levels, and how many of the words you know'), row('Saved words', wordsPage), row('Settings', settingsPage), row('Backup', backupPage)], core ? closeOverlay : null);
   $('.page').classList.add('home');
 }
-const levelOf = (j) => j && `${jiten.levelName(j)} (${(Math.floor(j.level * 10) / 10).toFixed(1)} of 5)`, long = (n) => `${(n < 10000 ? Math.round(n / 100) * 100 : Math.round(n / 1000) * 1000).toLocaleString('en')} characters`;
+const levelOf = (j) => j && j.level != null && `${jiten.levelName(j)} (${(Math.floor(j.level * 10) / 10).toFixed(1)} of 5)`, long = (n) => `${(n < 10000 ? Math.round(n / 100) * 100 : Math.round(n / 1000) * 1000).toLocaleString('en')} characters`;
 const credit = () => el('p', { className: 'when' }, 'Levels and word counts: ', el('a', { href: 'https://jiten.moe', target: '_blank', rel: 'noopener', textContent: 'Jiten' }), ', CC BY-SA 4.0.');
 const CONSOLES = { nes: 'Famicom', snes: 'Super Famicom', gba: 'Game Boy Advance', gb: 'Game Boy', ps1: 'PlayStation' };
 /* ---------- find a game by level ---------- */
@@ -297,8 +299,8 @@ async function findPage() {
   let all; try { all = await jiten.load(); } catch (e) { return toast(e.message); }
   const scores = new Map(); if (wk.on()) await Promise.all(all.map(async (g) => { try { scores.set(g.id, jiten.score(await jiten.words(g.id))); } catch { /* shown without a score */ } }));
   const pct = (g) => scores.get(g.id)?.pct ?? -1; if (order === 'known' && !scores.size) order = 'level';
-  const by = { level: (a, b) => a.level - b.level, short: (a, b) => a.chars - b.chars, known: (a, b) => pct(b) - pct(a) }[order];
-  const item = (g) => row(g.title, () => { at = overlay.scrollTop; gamePage(g); }, [pct(g) >= 0 && `You know ${pct(g)}%`, levelOf(g), long(g.chars), g.english !== g.title && g.english].filter(Boolean).join(' · '), 'found');
+  const by = { level: (a, b) => (a.level ?? 9) - (b.level ?? 9), short: (a, b) => a.chars - b.chars, known: (a, b) => pct(b) - pct(a) }[order];
+  const item = (g) => row(g.title, () => { at = overlay.scrollTop; gamePage(g); }, [pct(g) >= 0 && `You know ${pct(g)}%`, levelOf(g) || 'Not rated by Jiten', long(g.chars), g.english !== g.title && g.english].filter(Boolean).join(' · '), 'found');
   const sort = el('select', { ariaLabel: 'Order' }); for (const [v, t] of [['level', 'Easiest first'], ['short', 'Shortest first'], ...(scores.size ? [['known', 'Most known words first']] : [])]) sort.append(el('option', { value: v, textContent: t })); sort.value = order; sort.onchange = () => { order = sort.value; at = 0; findPage(); };
   const now = all.filter(jiten.plays).sort(by), later = all.filter((g) => !jiten.plays(g)).sort(by);
   showPage([el('h1', { textContent: 'Find a game' }), el('div', { className: 'set' }, el('span', {}, 'Order'), sort), wk.on() ? null : row('Connect WaniKani', wanikaniPage, 'To see how many of each game\'s words you know'),
@@ -306,13 +308,67 @@ async function findPage() {
   overlay.scrollTop = at; if (at) document.activeElement?.blur();
 }
 async function gamePage(g, back = findPage) {
+  await jlpt.load();
   let ws = []; try { ws = await jiten.words(g.id); } catch (e) { toast(e.message); }
   const s = jiten.score(ws), mine = (await db.all('games')).find((x) => x.bytes && jiten.match(x.name, x.system)?.id === g.id), learn = ws.filter((w) => !s || wk.status(w) === 'new').slice(0, 50), bar = el('div', { className: 'gauge' }, el('i')); if (s) bar.firstChild.style.width = s.pct + '%';
   showPage([el('h1', { textContent: g.title, lang: 'ja' }), el('p', { className: 'tr', textContent: [g.english !== g.title && g.english, g.year, g.sys.map((x) => CONSOLES[x]).join(', ')].filter(Boolean).join(' · ') }),
-    el('p', { className: 'tr', textContent: `${levelOf(g)}. ${long(g.chars)}, ${g.words.toLocaleString('en')} different words, ${g.kanji.toLocaleString('en')} kanji.` }),
-    s ? el('p', { className: 'tr', textContent: `You know ${s.pct}% of its ${s.all} most used kanji words${s.learning ? `, and are learning ${s.learning} more` : ''}.` }) : null, s ? bar : null,
-    mine && back === findPage ? row('Open this game', () => choose(mine.name + (mine.system === 'nes' ? '.nes' : '.sfc'), mine.bytes), 'You already have it here', 'main') : null, el('a', { className: 'row', href: jiten.link(g), target: '_blank', rel: 'noopener' }, 'See it on Jiten'),
-    learn.length ? el('p', { className: 'who', textContent: s ? 'Learn these first' : 'Most used words' }) : null, ...learn.map((w) => el('div', { className: 'freq' }, wordRuby(w, 'b'), el('span', { textContent: w.en }), el('small', { textContent: w.n + '×' }))), credit()].filter(Boolean), back);
+    el('p', { className: 'tr', textContent: `${levelOf(g) ? levelOf(g) + '. ' : ''}${long(g.chars)}, ${g.words.toLocaleString('en')} different words, ${g.kanji.toLocaleString('en')} kanji.` }),
+    jlptLine(ws), s ? el('p', { className: 'tr', textContent: `You know ${s.pct}% of its ${s.all} most used kanji words${s.learning ? `, and are learning ${s.learning} more` : ''}.` }) : null, s ? bar : null,
+    mine && back === findPage ? row('Open this game', () => choose(mine.name + (mine.system === 'nes' ? '.nes' : '.sfc'), mine.bytes), 'You already have it here', 'main') : null, row('Train its words', () => trainPage(g, () => gamePage(g, back)), 'A few new words a day, before or while you play'), g.own ? null : el('a', { className: 'row', href: jiten.link(g), target: '_blank', rel: 'noopener' }, 'See it on Jiten'),
+    learn.length ? el('p', { className: 'who', textContent: s ? 'Learn these first' : 'Most used words' }) : null, ...learn.map((w) => el('div', { className: 'freq' }, wordRuby(w, 'b'), el('span', { textContent: w.en }), el('small', { textContent: [jlpt.level(w.d) && 'N' + jlpt.level(w.d), w.n + '×'].filter(Boolean).join(' · ') }))), credit(), jlptCredit()].filter(Boolean), back);
+}
+const jlptCredit = () => el('p', { className: 'when', textContent: 'JLPT: lists by Jonathan Waller (CC BY), corrected by stephenmk (CC BY-SA 4.0). The JLPT publishes no word lists, so these are estimates.' });
+function jlptLine(ws) { const c = jlpt.cover(ws); return c && el('p', { className: 'tr jlpt', textContent: `With the words of N5 you would know about ${c[5]}% of the kanji words you meet, N4 ${c[4]}%, N3 ${c[3]}%, N2 ${c[2]}%, N1 ${c[1]}%.` }); }
+/* ---------- word training ---------- */
+// words worth a card: known neither from WaniKani nor from here, and not being learned there already
+const fresh = (ws) => ws.filter((w) => !srs.cards.has(w.d) && !['known', 'learning'].includes(wk.status(w)));
+const isKnown = (w) => (srs.cards.get(w.d)?.stage || 0) > 0 || ['known', 'learning'].includes(wk.status(w));
+// lines from the player's own prepared copy, to show a word where it is used
+async function linesOf(g) {
+  const out = new Map(), mine = (await db.all('games')).find((x) => jiten.match(x.name, x.system)?.id === g.id || (game && x.id === game.id && script && g.own)); if (!mine) return out;
+  for (const [, h] of (await db.get('saves', mine.id + ':script')) || []) for (const l of h.lines) for (const w of l.words) if (w.c && !out.has(w.d)) out.set(w.d, { t: l.words.map((x) => x.t).join(''), w: w.t, tr: l.en || l.fr || '', fr: w.fr || '' });
+  return out;
+}
+async function trainPage(g = null, back = home) {
+  await Promise.all([jiten.load(), srs.load(), jlpt.load()]).catch(() => {}); const per = +set.daily, again = () => trainPage(g, back);
+  if (!g) { const last = [...srs.cards.values()].sort((a, b) => b.added - a.added)[0]; g = (await jiten.load().catch(() => [])).find((x) => x.id === (set.deck ?? last?.deck)); }
+  if (g && set.deck !== g.id) { set.deck = g.id; keep(); }
+  let ws = []; if (g) try { ws = await jiten.words(g.id); } catch (e) { toast(e.message); }
+  const wait = srs.due(), today = srs.learnedToday(), news = fresh(ws), left = Math.max(0, per - today), n = Math.min(news.length, left || 5), f = g && srs.forecast(ws, isKnown, per, 14), nx = srs.next(), all = [...srs.cards.values()].filter((c) => !c.knew);
+  const daily = choice('New words a day', 'daily', [['5', '5'], ['10', '10'], ['15', '15'], ['20', '20'], ['30', '30']]); daily.querySelector('select').addEventListener('change', again);
+  showPage([el('h1', { textContent: 'Word training' }), g ? el('p', { className: 'tr', lang: 'ja', textContent: `For ${g.title}` }) : el('p', { className: 'tr', textContent: 'Learn the words of a game before you play it. Choose a game to begin.' }),
+    f ? el('p', { className: 'tr forecast', textContent: news.length ? `You have met the words behind ${f.now}% of its kanji words. In two weeks, with ${per} new words a day: ${f.then}%.` : 'You have met all the words kept for this game.' }) : null, f ? (() => { const b = el('div', { className: 'gauge' }, el('i')); b.firstChild.style.width = f.now + '%'; return b; })() : null,
+    wait.length ? row(`Review ${wait.length} ${wait.length === 1 ? 'word' : 'words'}`, () => drill(wait, again), 'Words you learned earlier', 'main') : null,
+    news.length ? row(left ? `Learn ${n} new ${n === 1 ? 'word' : 'words'}` : `Learn ${n} more`, () => lessons(g, news, n, again), left ? today ? `${today} of ${per} learned today` : 'The most useful ones first' : `Today's ${per} are done`, 'main') : null,
+    row(g ? 'Choose another game' : 'Choose a game', () => findPage(), 'Its page has "Train its words"'),
+    daily, all.length ? el('p', { className: 'when', textContent: `${all.length} words in training, ${all.filter((c) => c.stage >= srs.KNOWN).length} known well.${!wait.length && Number.isFinite(nx) ? ` Next review in ${srs.inWords(nx - Date.now())}.` : ''}` }) : null,
+    el('p', { className: 'when', textContent: wk.on() ? 'Words you know or are learning in WaniKani are left out.' : 'Connect WaniKani in Settings to leave out the words you already know there.' }), g?.own ? null : credit()].filter(Boolean), back);
+}
+const card = (c, open) => { const x = el('div', { className: 'card' }), w = { d: c.id, k: c.id, r: c.r, dr: c.r }, lv = jlpt.level(c.id); x.append(open ? wordRuby(w, 'b') : el('b', { lang: 'ja', textContent: c.id }));
+  if (open) x.append(el('p', { className: 'mean', textContent: (set.lang === 'fr' && c.ex?.fr) || c.en }));
+  if (c.ex) { const i = c.ex.t.indexOf(c.ex.w); x.append(el('p', { className: 'ex', lang: 'ja' }, c.ex.t.slice(0, i), el('mark', { textContent: c.ex.w }), c.ex.t.slice(i + c.ex.w.length)), open && c.ex.tr ? el('p', { className: 'tr', textContent: c.ex.tr }) : ''); }
+  if (open && lv) x.append(el('p', { className: 'when', textContent: `JLPT N${lv}` })); return x; };
+// new words: look at each, then answer them once; only then do they count as learned
+async function lessons(g, news, n, end) {
+  const ex = await linesOf(g).catch(() => new Map()), queue = [...news], take = []; let shown = 0;
+  const step = () => {
+    if (take.length === n || !queue.length) return take.length ? drill(take.map((w) => ({ id: w.d, r: w.r, en: w.en, ex: w.ex, word: w })), end, g) : end();
+    const w = { ...queue[0], ex: ex.get(queue[0].d) }; shown++;
+    showPage([el('h1', { textContent: `New word ${take.length + 1} of ${n}` }), card({ id: w.d, r: w.r, en: w.en, ex: w.ex }, true),
+      row('Next', () => { queue.shift(); take.push(w); step(); }, '', 'main'), row('I already know it', async () => { queue.shift(); await srs.knew(w, g.id); step(); }, 'Never ask, show another word instead')], end);
+  }; step();
+}
+function drill(list, end, lesson = null) {
+  const queue = [...list], missed = new Set(); let done = 0, right = 0; const total = queue.length;
+  const ask = () => {
+    if (!queue.length) { return showPage([el('h1', { textContent: lesson ? 'Learned' : 'Done' }), el('p', { className: 'tr', textContent: lesson ? `${total} new ${total === 1 ? 'word' : 'words'}. The first review is in 4 hours.` : `${right} of ${total} known at the first try.` }), row('Continue', end, '', 'main')], end); }
+    const c = queue[0], head = el('h1', { textContent: `${done + 1} of ${total}` });
+    const reply = async (ok) => { queue.shift(); const first = !missed.has(c.id);
+      if (lesson) { if (ok) { await srs.learn(c.word, lesson.id); done++; } else { missed.add(c.id); queue.push(c); } }
+      else { if (first) await srs.answer(c, ok); if (ok) { done++; if (first) right++; } else { missed.add(c.id); queue.push(c); } }
+      ask(); };
+    showPage([head, card(c, false), row('Show the answer', () => showPage([head, card(c, true), row('I knew it', () => reply(true), '', 'main'), row('Not yet', () => reply(false), 'It comes back in a moment')], end), 'Think of the reading and the meaning first', 'main')], end);
+  }; ask();
 }
 async function demo() { sound(); await choose('yomi.sfc', new Uint8Array(await (await fetch('demo/yomi.sfc')).arrayBuffer()), true); if (game?.demo && !core) launch(); else closeOverlay(); }
 // The page of the chosen game: before playing, and as the menu while it runs.
@@ -322,15 +378,15 @@ async function menu() {
   const when = (s) => (s ? new Date(s.t).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : 'Empty');
   if (script) await dict.load(); if (!game) return;
   const done = script ? script.list.length - missing().length : 0, all = script?.list.length;
-  await jiten.load().catch(() => {}); const j = game.demo ? null : jiten.match(game.name, game.system); let about = j ? `${levelOf(j)}, ${long(j.chars)}` : '';
-  if (j && wk.on()) { const s = await jiten.words(j.id).then(jiten.score).catch(() => null); if (s) about += `. You know ${s.pct}% of its most used words.`; }
-  if (!j && script) { const m = new Map(); for (const h of ready.values()) for (const l of h.lines) for (const w of l.words) if (w.c && !dict.problem(w)) m.set(w.d, wk.status(w)); about = `${long(script.list.reduce((n, v) => n + v.text.length, 0))} of dialogue`; if (wk.on() && m.size) about += `. You know ${Math.round([...m.values()].filter((x) => x === 'known').length / m.size * 100)}% of the ${m.size} words found so far.`; }
+  await jiten.load().catch(() => {}); const j = game.demo ? null : jiten.match(script?.title || game.name, game.system); let about = j && !j.own ? `${levelOf(j)}, ${long(j.chars)}` : '';
+  if (j && !j.own && wk.on()) { const s = await jiten.words(j.id).then(jiten.score).catch(() => null); if (s) about += `. You know ${s.pct}% of its most used words.`; }
+  if (script) { const m = new Map(); for (const h of ready.values()) for (const l of h.lines) for (const w of l.words) if (w.c && !dict.problem(w)) m.set(w.d, wk.status(w)); about = `${long(script.list.reduce((n, v) => n + v.text.length, 0))} of dialogue`; if (wk.on() && m.size) about += `. You know ${Math.round([...m.values()].filter((x) => x === 'known').length / m.size * 100)}% of the ${m.size} words found so far.`; }
   showPage([el('h1', { textContent: script?.title || game.name }), about ? el('p', { className: 'tr about', textContent: about }) : null,
     run ? row('Continue', closeOverlay, '', 'main') : row('Play', () => launch(), game.used ? `Last played ${ago(game.used)}` : game.system.toUpperCase(), 'main'),
     ...(run ? [1, 2, 3].map((n) => el('div', { className: 'two' }, row(`Save ${n}`, async () => { await db.put('saves', { t: Date.now(), data: core.saveState() }, `${game.id}:state${n}`); closeOverlay(); toast(`Saved in ${n}`); }, when(st[n - 1])), row(`Load ${n}`, () => { if (!st[n - 1]) return toast('Nothing saved here yet'); core.loadState(st[n - 1].data); watcher.reset(); closeOverlay(); toast(`Loaded ${n}`); })))
       : st.map((x, i) => x && row(`Play from save ${i + 1}`, () => launch(x.data), when(x)))),
     script ? row('Prepare the whole game', () => preparePage(), done === all ? '100% ready: help without waiting, also offline' : !never() ? `Ready, ${all - done} could be better` : done ? `${percent(done, all)} ready` : 'Exact text, help without waiting, also offline') : null,
-    past.length || run ? row('Review dialogue', () => reviewPage(), 'Read past scenes with their translation') : null, j ? row('Words to learn first', () => gamePage(j, menu), 'Its most used words') : null, row('Saved words', wordsPage), row('Notes for the translator', notesPage, 'Names and ways of speaking in this game'), row('Settings', settingsPage),
+    past.length || run ? row('Review dialogue', () => reviewPage(), 'Read past scenes with their translation') : null, j ? row('Train its words', () => trainPage(j, menu), 'A few new words a day') : null, j ? row('Level and most used words', () => gamePage(j, menu), 'Difficulty, length, JLPT') : null, row('Saved words', wordsPage), row('Notes for the translator', notesPage, 'Names and ways of speaking in this game'), row('Settings', settingsPage),
     run ? row('Restart game', () => { core.reset(); watcher.reset(); closeOverlay(); }) : null, row('Home', home, 'Back to the start screen to open another game')].filter(Boolean), run ? closeOverlay : home);
 }
 function notesPage() {

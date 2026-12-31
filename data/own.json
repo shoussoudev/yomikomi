@@ -1,0 +1,21 @@
+{
+ "note": "Games that are not on Jiten, counted by Yomikomi from a player's own copy. Meanings: JMdict (EDRDG).",
+ "games": [
+  {
+   "id": "ranma-akanekodan",
+   "own": true,
+   "title": "らんま1/2 朱猫団的秘宝",
+   "romaji": "Ranma 1/2: Akanekodan Teki Hihou",
+   "english": "Ranma ½: Akanekodan Teki Hihou",
+   "year": 1993,
+   "level": null,
+   "chars": 26110,
+   "words": 2159,
+   "kanji": 86,
+   "sys": [
+    "snes"
+   ],
+   "match": "ranma.*akaneko|らんま.*朱猫"
+  }
+ ]
+}

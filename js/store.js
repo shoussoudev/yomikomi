@@ -1,15 +1,15 @@
 // Everything the player owns stays in this browser: games, saves, history, words.
 let dbp;
 const open = () => dbp ||= new Promise((ok, no) => {
-  const r = indexedDB.open('yomikomi', 1);
-  r.onupgradeneeded = () => {
-    const d = r.result;
+  const r = indexedDB.open('yomikomi', 2);
+  r.onupgradeneeded = (ev) => {
+    const d = r.result; if (ev.oldVersion < 2) d.createObjectStore('srs', { keyPath: 'id' }); if (ev.oldVersion >= 1) return;
     d.createObjectStore('games', { keyPath: 'id' });
     d.createObjectStore('saves');
     d.createObjectStore('history', { keyPath: 'id' }).createIndex('game', 'game');
     d.createObjectStore('words', { keyPath: 'id' });
   };
-  r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+  r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); ok(r.result); }; r.onerror = () => no(r.error);
 });
 const req = (store, mode, f) => open().then((d) => new Promise((ok, no) => {
   const t = d.transaction(store, mode), r = f(t.objectStore(store));
@@ -24,7 +24,7 @@ export const historyOf = (game) => req('history', 'readonly', (o) => o.index('ga
 const KEY = 'yomikomi:settings';
 export const defaults = {
   device: 'rp2s', lang: 'en', ahead: 'auto', panel: 'bottom', side: 'right', hints: true, big: false, thorPause: false, volume: 0.6,
-  apiKey: '', wkToken: '', rubyKnown: false, swap: false, model: 'claude-haiku-5-5',
+  apiKey: '', wkToken: '', rubyKnown: false, daily: '10', swap: false, model: 'claude-haiku-5-5',
   keys: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', a: 'KeyX', b: 'KeyZ', x: 'KeyS', y: 'KeyA', l: 'KeyQ', r: 'KeyW', start: 'Enter', select: 'ShiftRight', step: 'Space', full: 'KeyF', older: 'BracketLeft', newer: 'BracketRight', menu: 'Escape', review: 'KeyV' },
   pad: { step: 7, full: 6 },
 };
@@ -42,7 +42,7 @@ const pack = (_, v) => (v instanceof Uint8Array ? b64(v) : v);
 const unpack = (_, v) => (v && typeof v.$b === 'string' ? Uint8Array.from(atob(v.$b), (c) => c.charCodeAt(0)) : v);
 export async function exportAll(settings) {
   const { apiKey, wkToken, device, ...rest } = settings;
-  const data = { app: 'yomikomi', version: 1, made: Date.now(), settings: rest, saves: await entries('saves'), words: await all('words'), history: await all('history'), games: (await all('games')).map(({ bytes, ...g }) => g) };
+  const data = { app: 'yomikomi', version: 1, made: Date.now(), settings: rest, saves: await entries('saves'), words: await all('words'), srs: await all('srs'), history: await all('history'), games: (await all('games')).map(({ bytes, ...g }) => g) };
   return new Response(new Blob([JSON.stringify(data, pack)]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
 }
 export async function readBackup(file) {
@@ -55,8 +55,9 @@ export async function readBackup(file) {
 export async function restore(d) {
   const have = new Map((await all('games')).map((g) => [g.id, g])), db = await open();
   await new Promise((ok, no) => { // all or nothing
-    const t = db.transaction(['saves', 'words', 'history', 'games'], 'readwrite'); t.oncomplete = ok; t.onerror = t.onabort = () => no(t.error);
+    const t = db.transaction(['saves', 'words', 'history', 'games', 'srs'], 'readwrite'); t.oncomplete = ok; t.onerror = t.onabort = () => no(t.error);
     for (const [k, v] of d.saves) t.objectStore('saves').put(v, k);
+    for (const c of d.srs || []) t.objectStore('srs').put({ ...c, due: c.due ?? Infinity }); // backups made before word training have none
     for (const w of d.words) t.objectStore('words').put(w); for (const h of d.history) t.objectStore('history').put(h);
     for (const g of d.games) t.objectStore('games').put({ ...g, bytes: have.get(g.id)?.bytes || null });
   });

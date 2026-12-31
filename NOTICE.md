@@ -9,3 +9,6 @@ Not affiliated with Nintendo or any game publisher.
 
 ## Jiten
 `data/` holds levels, lengths and common words of some games, derived from [Jiten](https://jiten.moe) and shortened, under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Word meanings there come from JMdict (EDRDG licence).
+
+## JLPT word lists
+`data/jlpt.json`: from Jonathan Waller's JLPT Resources (http://www.tanos.co.uk/jlpt/, CC BY), as corrected by [stephenmk/yomitan-jlpt-vocab](https://github.com/stephenmk/yomitan-jlpt-vocab) (CC BY-SA 4.0), shortened to word and level; under CC BY-SA 4.0. `data/own.json` and `data/words/ranma-akanekodan.json`: word counts by Yomikomi, meanings from JMdict (EDRDG licence).

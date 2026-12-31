@@ -1,5 +1,6 @@
 // Reads WaniKani progress (read only) and tells how well a word is known.
 import { hira } from './dict.js';
+import { status as trained } from './srs.js';
 const API = 'https://api.wanikani.com/v2/', KEY = 'yomikomi:wk';
 let data = null, byWord = new Map(), byKana = new Map(); // data: { user, level, at, stamp, items: { id: [word, 'reading,reading', stage] } }
 const clean = (s) => s.replace(/[〜～~]/g, '');
@@ -18,10 +19,10 @@ export function info() { const s = Object.values(data?.items || {}); return data
 
 // 'known' (Guru and above), 'learning' (Apprentice), 'new', or '' when WaniKani is off or the word is not one to learn
 export function status(w) {
-  if (!data || !w.c) return '';
+  if (!w.c) return ''; const own = trained(w.d); if (own === 'known' || !data) return own;
   const tries = [w.d, w.d.replace(/する$/, ''), w.d.replace(/^[おごお御]/, ''), w.k]; let st = Math.max(0, ...tries.map((t) => (t && byWord.get(t)) || 0));
   if (!st && /^[ぁ-ゖァ-ヶー]+$/.test(w.d) && w.d.length >= 3) { const a = byKana.get(hira(w.d)); if (a?.length === 1) st = a[0]; } // written in kana, and only one word sounds like that
-  return st >= 5 ? 'known' : st > 0 ? 'learning' : 'new';
+  return st >= 5 ? 'known' : st > 0 ? 'learning' : own || 'new';
 }
 
 async function call(url, token) {
