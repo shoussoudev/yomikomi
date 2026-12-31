@@ -1,0 +1,5 @@
+--------- beginning of main
+12-31 13:37:44.973  3065  3244 W chromium: [WARNING:dns_config_service_android.cc(115)] Failed to read DnsConfig.
+12-31 13:37:45.674  3065  3065 I Yomikomi: WebView 113
+12-31 13:38:07.384  3276  3387 I chromium: [INFO:audio_latency.cc(179)] audioHardwareBufferSize = 4360
+12-31 13:38:07.556  3065  4553 W chromium: [WARNING:sync_reader.cc(175)] ASR: No room in socket buffer.: Broken pipe (32)
