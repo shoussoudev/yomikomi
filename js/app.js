@@ -12,7 +12,7 @@ import { pad, NAMES } from './pads.js';
 import { run as runAll, bare, percent } from './prepare.js';
 import * as db from './store.js';
 
-const VERSION = '2026-12-31.6'; // keep the same as version.txt
+const VERSION = '2026-12-31.7'; // keep the same as version.txt
 const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null && k !== false)); return n; };
 const set = db.loadSettings();
