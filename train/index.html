@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="../">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.wanikani.com">
+<meta name="theme-color" content="#8e1b2e">
+<meta name="description" content="Learn the words of old Japanese games before you play them.">
+<title>Yomikomi training</title>
+<link rel="manifest" href="train/manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="css/zen.css">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/train.css">
+</head>
+<body class="train">
+<div id="overlay" class="on"></div>
+<div id="toast" role="status"></div>
+<input type="file" id="restore" hidden>
+<script type="module" src="js/train.js"></script>
+</body>
+</html>

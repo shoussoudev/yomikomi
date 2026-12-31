@@ -1,0 +1,13 @@
+/* The phone's word training: the whole screen, large targets, answers within reach of the thumb. */
+.train { background: var(--paper); font-size: 16px; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+.train #overlay { position: static; display: block; overflow: visible; flex: 1; } .train #toast { position: fixed; top: calc(12px + env(safe-area-inset-top)); font-size: 15px; }
+.train .page { max-width: 520px; padding: calc(14px + env(safe-area-inset-top)) 18px calc(24px + env(safe-area-inset-bottom)); }
+.train .top { margin-top: calc(-14px - env(safe-area-inset-top)); padding-top: calc(12px + env(safe-area-inset-top)); } .train .back { font-size: 16px; padding: 9px 14px; }
+.train .row { font-size: 18px; padding: 12px 8px 12px 28px; } .train .row small { font-size: 14px; } .train .tr { font-size: 16px; } .train .when { font-size: 13.5px; } .train .deck span { font-size: 14px; }
+.train .set select { min-height: 44px; }
+.train .brand { display: flex; align-items: center; gap: 12px; margin: 0 0 14px; font: 24px Dot, monospace; } .train .brand img { width: 46px; }
+/* a card: it fills the screen, and the answers stay at the bottom */
+.train .page:has(.card) { min-height: 100dvh; display: flex; flex-direction: column; } .train .page:has(.card) .menu { margin-bottom: 0; }
+.train .card { flex: 1; display: flex; flex-direction: column; justify-content: center; margin: 4px 0 14px; cursor: pointer; user-select: none; } .train .card > b { font-size: clamp(44px, 15vw, 72px); line-height: 1.7; } .train .card rt { font-size: 20px; } .train .card .mean { font-size: 21px; } .train .card .ex { font-size: 20px; } .train .card .ex + .tr { font-size: 16px; }
+.train .page:has(.card) .row { min-height: 64px; }
+.train .menu.pair { display: grid; grid-template-columns: 1fr 1fr; } .train .menu.pair .row { padding: 14px 6px; text-align: center; } .train .menu.pair .row::before { content: none !important; } .train .menu.pair .row + .row { border-left: 2px solid var(--ink); } .train .menu.pair small { min-height: 1.4em; }

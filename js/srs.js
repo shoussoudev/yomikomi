@@ -5,7 +5,8 @@ const H = 3600e3, D = 24 * H;
 export const WAIT = [0, 4 * H, 9 * H, 1 * D, 3 * D, 7 * D, 14 * D, 30 * D, 90 * D], DONE = 9, KNOWN = 5;
 export const cards = new Map();
 export async function load() { cards.clear(); for (const c of await db.all('srs')) cards.set(c.id, c); }
-export const save = (c) => { cards.set(c.id, c); return db.put('srs', c); };
+export const save = (c) => { c = { ...c, at: Date.now() }; // for joining the progress of two devices
+  cards.set(c.id, c); return db.put('srs', c); };
 export const status = (d) => { const c = cards.get(d); return !c ? '' : c.stage >= KNOWN ? 'known' : 'learning'; };
 export const due = (now = Date.now()) => [...cards.values()].filter((c) => c.stage < DONE && c.due <= now).sort((a, b) => a.due - b.due);
 export const next = () => Math.min(...[...cards.values()].filter((c) => c.stage < DONE).map((c) => c.due));

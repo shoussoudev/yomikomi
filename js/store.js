@@ -48,6 +48,14 @@ export async function exportAll(settings) {
   const data = { app: 'yomikomi', version: 1, made: Date.now(), settings: rest, saves: await entries('saves'), words: await all('words'), srs: await all('srs'), history: await all('history'), games: (await all('games')).map(({ have, ...g }) => g) };
   return new Response(new Blob([JSON.stringify(data, pack)]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
 }
+// only the words in training, to carry them to another device
+export async function exportTraining({ decks, level, daily, lang, rubyKnown }) {
+  const data = { app: 'yomikomi', version: 1, made: Date.now(), settings: { decks, level, daily, lang, rubyKnown }, saves: [], words: [], history: [], games: [], srs: await all('srs') };
+  return new Response(new Blob([JSON.stringify(data)]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
+}
+// cards from elsewhere: for each word the latest answer counts
+const newer = (list, mine) => { const have = new Map(mine.map((c) => [c.id, c])), t = (c) => c.at || c.added || 0; return (list || []).filter((c) => !have.has(c.id) || t(c) > t(have.get(c.id))).map((c) => ({ ...c, ex: c.ex || have.get(c.id)?.ex || null, due: c.due ?? Infinity })); };
+export async function restoreTraining(d) { const l = newer(d.srs, await all('srs')); for (const c of l) await put('srs', c); return l.length; }
 export async function readBackup(file) {
   try {
     const d = JSON.parse(await new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).text(), unpack);
@@ -56,11 +64,11 @@ export async function readBackup(file) {
   } catch { throw new Error('This is not a Yomikomi backup.'); }
 }
 export async function restore(d) {
-  const have = new Map((await all('games')).map((g) => [g.id, g])), db = await open();
+  const have = new Map((await all('games')).map((g) => [g.id, g])), srs = newer(d.srs, await all('srs')), db = await open();
   await new Promise((ok, no) => { // all or nothing
     const t = db.transaction(['saves', 'words', 'history', 'games', 'srs'], 'readwrite'); t.oncomplete = ok; t.onerror = t.onabort = () => no(t.error);
     for (const [k, v] of d.saves) t.objectStore('saves').put(v, k);
-    for (const c of d.srs || []) t.objectStore('srs').put({ ...c, due: c.due ?? Infinity }); // backups made before word training have none
+    for (const c of srs) t.objectStore('srs').put(c);
     for (const w of d.words) t.objectStore('words').put(w); for (const h of d.history) t.objectStore('history').put(h);
     for (const g of d.games) t.objectStore('games').put({ ...have.get(g.id), ...g, have: !!have.get(g.id)?.have });
   });
