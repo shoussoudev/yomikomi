@@ -15,7 +15,7 @@ import { $, el, row, ruby, wordRuby, framed, marked, chooser, YN, ago, studio, l
 import { pages, LEVELS } from './words.js';
 import { phone, work, onInstall, installRow, backButton, reminders, badge } from './phone.js';
 
-const VERSION = '2026-12-31.10'; // keep the same as version.txt
+const VERSION = '2026-12-31.11'; // keep the same as version.txt
 const set = db.loadSettings();
 const stage = $('#stage'), panel = $('#panel'), overlay = $('#overlay'), canvas = $('#game'), ctx = canvas.getContext('2d', { alpha: false });
 let newer = false; // a newer version is online

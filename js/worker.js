@@ -13,7 +13,8 @@ self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url); if (e.request.method !== 'GET' || u.origin !== location.origin || u.pathname.endsWith('/version.txt')) return;
   e.respondWith((async () => {
     const c = await caches.open(KEEP), old = () => c.match(e.request, { ignoreSearch: true }); if (/\/fonts\//.test(u.pathname)) { const f = await old(); if (f) return f; }
-    const net = fetch(e.request).then((r) => { if (r.ok) c.put(e.request, r.clone()); return r; });
+    // 'no-cache': ask whether each file is still current, so that old and new files are never mixed after an update
+    const net = fetch(u.href, { cache: 'no-cache' }).then((r) => { if (r.ok) c.put(e.request, r.clone()); return r; });
     try { return await Promise.race([net, new Promise((_, no) => setTimeout(no, 4000))]); } catch { return (await old()) || net; }
   })());
 });
