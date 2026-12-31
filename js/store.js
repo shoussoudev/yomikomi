@@ -1,15 +1,17 @@
 // Everything the player owns stays in this browser: games, saves, history, words.
 let dbp;
 const open = () => dbp ||= new Promise((ok, no) => {
-  const r = indexedDB.open('yomikomi', 2);
+  const r = indexedDB.open('yomikomi', 3);
   r.onupgradeneeded = (ev) => {
-    const d = r.result; if (ev.oldVersion < 2) d.createObjectStore('srs', { keyPath: 'id' }); if (ev.oldVersion >= 1) return;
+    const d = r.result; if (ev.oldVersion < 2) d.createObjectStore('srs', { keyPath: 'id' });
+    if (ev.oldVersion < 3) d.createObjectStore('roms'); // game files on their own, so that lists stay light
+    if (ev.oldVersion >= 1) { if (ev.oldVersion < 3) { const g = r.transaction.objectStore('games'), f = r.transaction.objectStore('roms'); g.openCursor().onsuccess = (e) => { const c = e.target.result; if (!c) return; const { bytes, ...rest } = c.value; if (bytes) f.put(bytes, rest.id); c.update({ ...rest, have: !!bytes }); c.continue(); }; } return; }
     d.createObjectStore('games', { keyPath: 'id' });
     d.createObjectStore('saves');
     d.createObjectStore('history', { keyPath: 'id' }).createIndex('game', 'game');
     d.createObjectStore('words', { keyPath: 'id' });
   };
-  r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); ok(r.result); }; r.onerror = () => no(r.error);
+  r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); ok(r.result); }; r.onerror = () => no(r.error); r.onblocked = () => globalThis.alert?.('Yomikomi was updated. Please close its other tabs, then reload this page.');
 });
 const req = (store, mode, f) => open().then((d) => new Promise((ok, no) => {
   const t = d.transaction(store, mode), r = f(t.objectStore(store));
@@ -19,12 +21,13 @@ export const get = (s, k) => req(s, 'readonly', (o) => o.get(k));
 export const all = (s) => req(s, 'readonly', (o) => o.getAll());
 export const put = (s, v, k) => req(s, 'readwrite', (o) => (k === undefined ? o.put(v) : o.put(v, k)));
 export const del = (s, k) => req(s, 'readwrite', (o) => o.delete(k));
+export async function putGame({ bytes, ...g }) { if (bytes && !(await req('roms', 'readonly', (o) => o.count(g.id)))) await put('roms', bytes, g.id); return put('games', { ...g, have: true }); }
 export const historyOf = (game) => req('history', 'readonly', (o) => o.index('game').getAll(game)).then((l) => l.sort((a, b) => a.t - b.t));
 
 const KEY = 'yomikomi:settings';
 export const defaults = {
   device: 'rp2s', lang: 'en', ahead: 'auto', panel: 'bottom', side: 'right', hints: true, big: false, thorPause: false, volume: 0.6,
-  apiKey: '', wkToken: '', rubyKnown: false, daily: '10', swap: false, model: 'claude-haiku-5-5',
+  apiKey: '', wkToken: '', rubyKnown: false, daily: '10', decks: [], demo: true, tiles: false, swap: false, model: 'claude-haiku-5-5',
   keys: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', a: 'KeyX', b: 'KeyZ', x: 'KeyS', y: 'KeyA', l: 'KeyQ', r: 'KeyW', start: 'Enter', select: 'ShiftRight', step: 'Space', full: 'KeyF', older: 'BracketLeft', newer: 'BracketRight', menu: 'Escape', review: 'KeyV' },
   pad: { step: 7, full: 6 },
 };
@@ -42,7 +45,7 @@ const pack = (_, v) => (v instanceof Uint8Array ? b64(v) : v);
 const unpack = (_, v) => (v && typeof v.$b === 'string' ? Uint8Array.from(atob(v.$b), (c) => c.charCodeAt(0)) : v);
 export async function exportAll(settings) {
   const { apiKey, wkToken, device, ...rest } = settings;
-  const data = { app: 'yomikomi', version: 1, made: Date.now(), settings: rest, saves: await entries('saves'), words: await all('words'), srs: await all('srs'), history: await all('history'), games: (await all('games')).map(({ bytes, ...g }) => g) };
+  const data = { app: 'yomikomi', version: 1, made: Date.now(), settings: rest, saves: await entries('saves'), words: await all('words'), srs: await all('srs'), history: await all('history'), games: (await all('games')).map(({ have, ...g }) => g) };
   return new Response(new Blob([JSON.stringify(data, pack)]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
 }
 export async function readBackup(file) {
@@ -59,7 +62,7 @@ export async function restore(d) {
     for (const [k, v] of d.saves) t.objectStore('saves').put(v, k);
     for (const c of d.srs || []) t.objectStore('srs').put({ ...c, due: c.due ?? Infinity }); // backups made before word training have none
     for (const w of d.words) t.objectStore('words').put(w); for (const h of d.history) t.objectStore('history').put(h);
-    for (const g of d.games) t.objectStore('games').put({ ...g, bytes: have.get(g.id)?.bytes || null });
+    for (const g of d.games) t.objectStore('games').put({ ...have.get(g.id), ...g, have: !!have.get(g.id)?.have });
   });
 }
 

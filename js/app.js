@@ -10,7 +10,7 @@ import * as jlpt from './jlpt.js';
 import { run as runAll, bare, percent } from './prepare.js';
 import * as db from './store.js';
 
-const VERSION = '2026-12-31.2'; // keep the same as version.txt
+const VERSION = '2026-12-31.3'; // keep the same as version.txt
 const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null && k !== false)); return n; };
 const set = db.loadSettings();
@@ -80,11 +80,11 @@ async function choose(name, bytes, demo) {
     const old = await db.get('games', id), known = demo ? null : gameFor(bytes), help = (known && await db.get('saves', id + ':script')) || [], told = await db.historyOf(id);
     await saveReady();
     core = null; view.open = false; sinceAsk = Infinity; lastSave = ''; seen = null; releaseAll(); node?.port.postMessage('clear');
-    game = { id, name: demo ? 'Yomikomi demo' : name.replace(/\.[^.]+$/, ''), system: systemFor(name, bytes), notes: old?.notes ?? startNotes(name), bytes, used: old?.used || 0, demo: !!demo, ...(old?.best ? { best: old.best } : {}) };
+    game = { id, name: demo ? 'Yomikomi demo' : name.replace(/\.[^.]+$/, ''), system: systemFor(name, bytes), notes: old?.notes ?? startNotes(name), shot: old?.shot || '', bytes, used: old?.used || 0, demo: !!demo, ...(old?.best ? { best: old.best } : {}) };
     pack = demo ? { help: await (await fetch('demo/help.json')).json(), page: () => core.ram()[0x10] } : null;
     // older answers profit from newer checks
     script = known; ready = new Map(help); if (known) for (const [, h] of help) tidy(h, known.names); past = told; for (const e of past) if (e.at && usable(ready.get(e.at))) e.help = ready.get(e.at); view.i = past.length - 1;
-    if (!demo) await db.put('games', game);
+    if (!demo) await db.putGame(game);
     render(); await menu();
   } catch (e) { console.error(e); toast(e.message || 'This game could not be opened.'); }
 }
@@ -94,7 +94,7 @@ async function launch(state) {
     const c = await createCore(g.system, g.bytes), save = await db.get('saves', g.id + ':sram'); if (game !== g) return;
     c.setSave(save); if (state) { c.run(); if (!c.loadState(state)) toast('This save could not be loaded.'); }
     core = c; c.onAudio = pushAudio; watcher = new Watcher((t, grew) => { const n = script?.now(core.ram()); if (n != null) return picture(n, t); remember(t, grew); prepare(past[past.length - 1]); });
-    g.used = Date.now(); if (!g.demo) db.put('games', g);
+    g.used = Date.now(); if (!g.demo) db.putGame(g);
     releaseAll(); closeOverlay(); render(); toast(g.name);
   } catch (e) { console.error(e); toast(e.message || 'This game could not be started.'); }
 }
@@ -277,17 +277,17 @@ let backTo = null;
 function framed(nodes) { const out = []; let m = null; for (const n of nodes) { if (n?.classList?.contains('row') || n?.classList?.contains('two')) { if (!m) out.push(m = el('div', { className: 'menu' })); m.append(n); } else { m = null; out.push(n); } } return out; }
 // the title and a way back stay in view while the page scrolls
 function topped(nodes, back) { nodes = nodes.filter(Boolean); if (!back || nodes[0]?.tagName !== 'H1') return nodes; return [el('div', { className: 'top' }, el('button', { className: 'small back', textContent: '◀ Back', onclick: () => backTo?.() }), nodes[0]), ...nodes.slice(1)]; }
-function showPage(nodes, back) { nodes = framed(topped(nodes, back)); backTo = back; overlay.replaceChildren(el('div', { className: 'page' }, ...nodes)); overlay.classList.add('on'); overlay.scrollTop = 0; ($('button.row', overlay) || $('.back', overlay))?.focus({ preventScroll: true }); releaseAll(); node?.port.postMessage('clear'); }
+function showPage(nodes, back) { nodes = framed(topped(nodes, back)); backTo = back; overlay.replaceChildren(el('div', { className: 'page' }, ...nodes)); overlay.classList.add('on'); overlay.scrollTop = 0; ($('button.row,.tile', overlay) || $('.back', overlay))?.focus({ preventScroll: true }); releaseAll(); node?.port.postMessage('clear'); }
 function closeOverlay() { overlay.classList.remove('on'); overlay.replaceChildren(); document.activeElement?.blur(); releaseAll(); }
 const row = (t, f, sub, cls = '') => el('button', { className: 'row ' + cls, onclick: f }, t, sub ? el('small', { textContent: sub }) : null);
 let main = 'home'; // the page that Settings, words and backups return to
 const goBack = () => (main === 'game' && game ? menu : home)(), leave = () => (core ? closeOverlay : menu)();
 async function home() {
   main = 'home'; await jiten.load().catch(() => {}); await srs.load().catch(() => {}); const waiting = srs.due().length;
-  const games = (await db.all('games')).filter((g) => g.bytes).sort((a, b) => b.used - a.used);
+  const n = (await shelf()).length;
   showPage([el('img', { className: 'logo', src: 'icon.svg', alt: '' }), el('div', { className: 'mark', textContent: '読み込み' }), el('p', { textContent: 'Play old games. Learn Japanese.' }),
-    row('Open a game', () => pickFile('file'), 'NES or SNES, also inside a .zip', 'main'), row('Try the demo', demo, 'No game or API key needed'),
-    ...games.slice(0, 6).map((g) => row(g.name, () => choose(g.name + (g.system === 'nes' ? '.nes' : '.sfc'), g.bytes), [g.system.toUpperCase(), levelOf(jiten.match(g.name, g.system))].filter(Boolean).join(', '))), row('Word training', () => trainPage(), waiting ? `${waiting} ${waiting === 1 ? 'review' : 'reviews'} waiting` : 'Learn a game\'s words before you play it'), row('Find a game', () => findPage(), 'Levels, and how many of the words you know'), row('Saved words', wordsPage), row('Settings', settingsPage), row('Backup', backupPage)], core ? closeOverlay : null);
+    set.demo ? row('Try the demo', demo, 'No game or API key needed') : null, row('Start a game', () => gamesPage(), n ? `${n} ${n === 1 ? 'game' : 'games'}` : 'Add your NES and SNES games', 'main'),
+    row('Word training', () => trainPage(), waiting ? `${waiting} ${waiting === 1 ? 'review' : 'reviews'} waiting` : 'Learn the words of your games before you play them'), row('Find a game', () => findPage(), 'Levels, and how many of the words you know'), row('Saved words', wordsPage), row('Settings', settingsPage), row('Backup', backupPage)].filter(Boolean), core ? closeOverlay : null);
   $('.page').classList.add('home');
 }
 const levelOf = (j) => j && j.level != null && `${jiten.levelName(j)} (${(Math.floor(j.level * 10) / 10).toFixed(1)} of 5)`, long = (n) => `${(n < 10000 ? Math.round(n / 100) * 100 : Math.round(n / 1000) * 1000).toLocaleString('en')} characters`;
@@ -310,11 +310,11 @@ async function findPage() {
 async function gamePage(g, back = findPage) {
   await jlpt.load();
   let ws = []; try { ws = await jiten.words(g.id); } catch (e) { toast(e.message); }
-  const s = jiten.score(ws), mine = (await db.all('games')).find((x) => x.bytes && jiten.match(x.name, x.system)?.id === g.id), learn = ws.filter((w) => !s || wk.status(w) === 'new').slice(0, 50), bar = el('div', { className: 'gauge' }, el('i')); if (s) bar.firstChild.style.width = s.pct + '%';
+  const s = jiten.score(ws), mine = (await db.all('games')).find((x) => x.have && jiten.match(x.name, x.system)?.id === g.id), learn = ws.filter((w) => !s || wk.status(w) === 'new').slice(0, 50), bar = el('div', { className: 'gauge' }, el('i')); if (s) bar.firstChild.style.width = s.pct + '%';
   showPage([el('h1', { textContent: g.title, lang: 'ja' }), el('p', { className: 'tr', textContent: [g.english !== g.title && g.english, g.year, g.sys.map((x) => CONSOLES[x]).join(', ')].filter(Boolean).join(' · ') }),
     el('p', { className: 'tr', textContent: `${levelOf(g) ? levelOf(g) + '. ' : ''}${long(g.chars)}, ${g.words.toLocaleString('en')} different words, ${g.kanji.toLocaleString('en')} kanji.` }),
     jlptLine(ws), s ? el('p', { className: 'tr', textContent: `You know ${s.pct}% of its ${s.all} most used kanji words${s.learning ? `, and are learning ${s.learning} more` : ''}.` }) : null, s ? bar : null,
-    mine && back === findPage ? row('Open this game', () => choose(mine.name + (mine.system === 'nes' ? '.nes' : '.sfc'), mine.bytes), 'You already have it here', 'main') : null, row('Train its words', () => trainPage(g, () => gamePage(g, back)), 'A few new words a day, before or while you play'), g.own ? null : el('a', { className: 'row', href: jiten.link(g), target: '_blank', rel: 'noopener' }, 'See it on Jiten'),
+    mine && back === findPage ? row('Open this game', () => openGame(mine), 'You already have it here', 'main') : null, row('Train its words', () => trainPage(g, () => gamePage(g, back)), 'A few new words a day, before or while you play'), g.own ? null : el('a', { className: 'row', href: jiten.link(g), target: '_blank', rel: 'noopener' }, 'See it on Jiten'),
     learn.length ? el('p', { className: 'who', textContent: s ? 'Learn these first' : 'Most used words' }) : null, ...learn.map((w) => el('div', { className: 'freq' }, wordRuby(w, 'b'), el('span', { textContent: w.en }), el('small', { textContent: [jlpt.level(w.d) && 'N' + jlpt.level(w.d), w.n + '×'].filter(Boolean).join(' · ') }))), credit(), jlptCredit()].filter(Boolean), back);
 }
 const jlptCredit = () => el('p', { className: 'when', textContent: 'JLPT: lists by Jonathan Waller (CC BY), corrected by stephenmk (CC BY-SA 4.0). The JLPT publishes no word lists, so these are estimates.' });
@@ -323,39 +323,55 @@ function jlptLine(ws) { const c = jlpt.cover(ws); return c && el('p', { classNam
 // words worth a card: known neither from WaniKani nor from here, and not being learned there already
 const fresh = (ws) => ws.filter((w) => !srs.cards.has(w.d) && !['known', 'learning'].includes(wk.status(w)));
 const isKnown = (w) => (srs.cards.get(w.d)?.stage || 0) > 0 || ['known', 'learning'].includes(wk.status(w));
-// lines from the player's own prepared copy, to show a word where it is used
-async function linesOf(g) {
-  const out = new Map(), mine = (await db.all('games')).find((x) => jiten.match(x.name, x.system)?.id === g.id || (game && x.id === game.id && script && g.own)); if (!mine) return out;
-  for (const [, h] of (await db.get('saves', mine.id + ':script')) || []) for (const l of h.lines) for (const w of l.words) if (w.c && !out.has(w.d)) out.set(w.d, { t: l.words.map((x) => x.t).join(''), w: w.t, tr: l.en || l.fr || '', fr: w.fr || '' });
+// lines from the player's own prepared copies, to show a word where it is used
+async function linesOf(list) {
+  const out = new Map(), games = await db.all('games');
+  for (const g of list) { const mine = games.find((x) => jiten.match(x.name, x.system)?.id === g.id || (game && x.id === game.id && script && g.own));
+    for (const [, h] of (mine && await db.get('saves', mine.id + ':script')) || []) for (const l of h.lines) for (const w of l.words) if (w.c && !out.has(w.d)) out.set(w.d, { t: l.words.map((x) => x.t).join(''), w: w.t, tr: l.en || l.fr || '', fr: w.fr || '' }); }
   return out;
 }
-async function trainPage(g = null, back = home) {
-  await Promise.all([jiten.load(), srs.load(), jlpt.load()]).catch(() => {}); const per = +set.daily, again = () => trainPage(g, back);
-  if (!g) { const last = [...srs.cards.values()].sort((a, b) => b.added - a.added)[0]; g = (await jiten.load().catch(() => [])).find((x) => x.id === (set.deck ?? last?.deck)); }
-  if (g && set.deck !== g.id) { set.deck = g.id; keep(); }
-  let ws = []; if (g) try { ws = await jiten.words(g.id); } catch (e) { toast(e.message); }
-  const wait = srs.due(), today = srs.learnedToday(), news = fresh(ws), left = Math.max(0, per - today), n = Math.min(news.length, left || 5), f = g && srs.forecast(ws, isKnown, per, 14), nx = srs.next(), all = [...srs.cards.values()].filter((c) => !c.knew);
+const MOST = 3;
+async function decks() { const all = await jiten.load().catch(() => []); if (set.deck != null) { if (!set.decks.length) set.decks = [set.deck]; delete set.deck; keep(); } return set.decks.map((id) => all.find((g) => g.id === id)).filter(Boolean); }
+// one list out of several games: each game counts the same, so words that several games use come first
+function mix(lists) { const m = new Map(); lists.forEach((ws, i) => { const all = ws.reduce((n, w) => n + w.n, 0) || 1; for (const w of ws) { const o = m.get(w.d) || { ...w, n: 0, in: [] }; o.n += w.n / all; o.in.push(i); m.set(w.d, o); } }); return [...m.values()].sort((a, b) => b.n - a.n); }
+async function trainPage(add = null, back = home) {
+  await Promise.all([srs.load(), jlpt.load()]).catch(() => {}); let list = await decks(); const per = +set.daily, again = () => trainPage(null, back);
+  if (add && !list.includes(add)) { if (list.length >= MOST) return pickPage(again, `You are training ${MOST} games already. Take one off the list first.`); set.decks = [...list.map((g) => g.id), add.id]; keep(); list = await decks(); }
+  let sets = []; try { sets = await Promise.all(list.map((g) => jiten.words(g.id))); } catch (e) { toast(e.message); }
+  const all = mix(sets), news = fresh(all), soon = new Set(news.slice(0, per * 14).map((w) => w.d)), share = (ws, f) => Math.floor(ws.reduce((n, w) => n + (f(w) ? w.n : 0), 0) / (ws.reduce((n, w) => n + w.n, 0) || 1) * 100);
+  const wait = srs.due(), today = srs.learnedToday(), left = Math.max(0, per - today), n = Math.min(news.length, left || 5), nx = srs.next(), mine = [...srs.cards.values()].filter((c) => !c.knew), three = all.filter((w) => w.in.length === 3).length, two = all.filter((w) => w.in.length === 2).length;
   const daily = choice('New words a day', 'daily', [['5', '5'], ['10', '10'], ['15', '15'], ['20', '20'], ['30', '30']]); daily.querySelector('select').addEventListener('change', again);
-  showPage([el('h1', { textContent: 'Word training' }), g ? el('p', { className: 'tr', lang: 'ja', textContent: `For ${g.title}` }) : el('p', { className: 'tr', textContent: 'Learn the words of a game before you play it. Choose a game to begin.' }),
-    f ? el('p', { className: 'tr forecast', textContent: news.length ? `You have met the words behind ${f.now}% of its kanji words. In two weeks, with ${per} new words a day: ${f.then}%.` : 'You have met all the words kept for this game.' }) : null, f ? (() => { const b = el('div', { className: 'gauge' }, el('i')); b.firstChild.style.width = f.now + '%'; return b; })() : null,
+  const common = list.length === 2 ? `${two} words in common. They come first.` : list.length === 3 ? `${three} words are in all three games, ${two} more in two of them. They come first.` : '';
+  showPage([el('h1', { textContent: 'Word training' }), list.length ? null : el('p', { className: 'tr', textContent: `Learn the words of your games before you play them. Choose up to ${MOST} games to begin.` }),
+    ...list.map((g, i) => { const now = share(sets[i] || [], isKnown), then = share(sets[i] || [], (w) => isKnown(w) || soon.has(w.d)), bar = el('div', { className: 'gauge' }, el('i'), el('u')); bar.firstChild.style.width = now + '%'; bar.lastChild.style.width = then - now + '%'; return el('div', { className: 'deck' }, el('b', { lang: 'ja', textContent: g.title }), el('span', { textContent: news.length ? `${now}% now, ${then}% in two weeks` : `${now}%` }), bar); }),
+    list.length ? el('p', { className: 'when', textContent: 'Kanji words of each game that you have met.' }) : null, common ? el('p', { className: 'tr common', textContent: common }) : null,
     wait.length ? row(`Review ${wait.length} ${wait.length === 1 ? 'word' : 'words'}`, () => drill(wait, again), 'Words you learned earlier', 'main') : null,
-    news.length ? row(left ? `Learn ${n} new ${n === 1 ? 'word' : 'words'}` : `Learn ${n} more`, () => lessons(g, news, n, again), left ? today ? `${today} of ${per} learned today` : 'The most useful ones first' : `Today's ${per} are done`, 'main') : null,
-    row(g ? 'Choose another game' : 'Choose a game', () => findPage(), 'Its page has "Train its words"'),
-    daily, all.length ? el('p', { className: 'when', textContent: `${all.length} words in training, ${all.filter((c) => c.stage >= srs.KNOWN).length} known well.${!wait.length && Number.isFinite(nx) ? ` Next review in ${srs.inWords(nx - Date.now())}.` : ''}` }) : null,
-    el('p', { className: 'when', textContent: wk.on() ? 'Words you know or are learning in WaniKani are left out.' : 'Connect WaniKani in Settings to leave out the words you already know there.' }), g?.own ? null : credit()].filter(Boolean), back);
+    news.length ? row(left ? `Learn ${n} new ${n === 1 ? 'word' : 'words'}` : `Learn ${n} more`, () => lessons(list, news, n, again), left ? today ? `${today} of ${per} learned today` : 'The most useful ones first' : `Today's ${per} are done`, 'main') : null,
+    row(list.length ? 'Change games' : 'Choose games', () => pickPage(again), `${list.length} of ${MOST} chosen`),
+    daily, mine.length ? el('p', { className: 'when', textContent: `${mine.length} words in training, ${mine.filter((c) => c.stage >= srs.KNOWN).length} known well.${!wait.length && Number.isFinite(nx) ? ` Next review in ${srs.inWords(nx - Date.now())}.` : ''}` }) : null,
+    el('p', { className: 'when', textContent: wk.on() ? 'Words you know or are learning in WaniKani are left out.' : 'Connect WaniKani in Settings to leave out the words you already know there.' }), list.some((g) => !g.own) ? credit() : null].filter(Boolean), back);
+}
+async function pickPage(back, note = '') {
+  const all = await jiten.load().catch(() => []), own = new Set((await shelf()).map((g) => jiten.match(g.name, g.system)?.id)), sets = new Map(); await Promise.all(all.map(async (g) => { try { sets.set(g.id, new Set((await jiten.words(g.id)).map((w) => w.d))); } catch { /* shown without a count */ } }));
+  const start = new Set((await decks()).map((g) => g.id)), list = [...all].sort((a, b) => start.has(b.id) - start.has(a.id) || own.has(b.id) - own.has(a.id) || (a.level ?? 9) - (b.level ?? 9)), msg = el('p', { className: 'tr', textContent: note || `Up to ${MOST} games. Words they share are learned once.` });
+  const paint = () => rows.forEach((r, i) => { const g = list[i], on = set.decks.includes(g.id), others = set.decks.filter((id) => id !== g.id).map((id) => sets.get(id)).filter(Boolean), same = others.length && sets.get(g.id) ? [...sets.get(g.id)].filter((d) => others.some((s) => s.has(d))).length : 0;
+    r.firstChild.data = `${on ? '■' : '□'} ${g.title}`; r.lastChild.textContent = [others.length && `${same} words in common with ${others.length === 1 ? 'the other' : 'the others'}`, own.has(g.id) && 'your game', levelOf(g), g.english !== g.title && g.english].filter(Boolean).join(' · '); });
+  const rows = list.map((g) => row(g.title, () => { if (set.decks.includes(g.id)) set.decks = set.decks.filter((id) => id !== g.id); else if (set.decks.length >= MOST) return toast(`Only ${MOST} at a time. Take one off first.`); else set.decks = [...set.decks, g.id]; keep(); paint(); }, ' ', 'pick'));
+  paint(); showPage([el('h1', { textContent: 'Choose games' }), msg, ...rows, credit()], back);
 }
 const card = (c, open) => { const x = el('div', { className: 'card' }), w = { d: c.id, k: c.id, r: c.r, dr: c.r }, lv = jlpt.level(c.id); x.append(open ? wordRuby(w, 'b') : el('b', { lang: 'ja', textContent: c.id }));
   if (open) x.append(el('p', { className: 'mean', textContent: (set.lang === 'fr' && c.ex?.fr) || c.en }));
   if (c.ex) { const i = c.ex.t.indexOf(c.ex.w); x.append(el('p', { className: 'ex', lang: 'ja' }, c.ex.t.slice(0, i), el('mark', { textContent: c.ex.w }), c.ex.t.slice(i + c.ex.w.length)), open && c.ex.tr ? el('p', { className: 'tr', textContent: c.ex.tr }) : ''); }
+  if (open && c.in?.length) x.append(el('p', { className: 'when', textContent: `In ${c.in.join(', ')}` }));
   if (open && lv) x.append(el('p', { className: 'when', textContent: `JLPT N${lv}` })); return x; };
 // new words: look at each, then answer them once; only then do they count as learned
-async function lessons(g, news, n, end) {
-  const ex = await linesOf(g).catch(() => new Map()), queue = [...news], take = []; let shown = 0;
+async function lessons(list, news, n, end) {
+  const ex = await linesOf(list).catch(() => new Map()), queue = [...news], take = []; let shown = 0;
   const step = () => {
-    if (take.length === n || !queue.length) return take.length ? drill(take.map((w) => ({ id: w.d, r: w.r, en: w.en, ex: w.ex, word: w })), end, g) : end();
+    if (take.length === n || !queue.length) return take.length ? drill(take.map((w) => ({ id: w.d, r: w.r, en: w.en, ex: w.ex, word: w })), end, true) : end();
     const w = { ...queue[0], ex: ex.get(queue[0].d) }; shown++;
-    showPage([el('h1', { textContent: `New word ${take.length + 1} of ${n}` }), card({ id: w.d, r: w.r, en: w.en, ex: w.ex }, true),
-      row('Next', () => { queue.shift(); take.push(w); step(); }, '', 'main'), row('I already know it', async () => { queue.shift(); await srs.knew(w, g.id); step(); }, 'Never ask, show another word instead')], end);
+    showPage([el('h1', { textContent: `New word ${take.length + 1} of ${n}` }), card({ id: w.d, r: w.r, en: w.en, ex: w.ex, in: list.length > 1 ? w.in.map((i) => list[i].title) : [] }, true),
+      row('Next', () => { queue.shift(); take.push(w); step(); }, '', 'main'), row('I already know it', async () => { queue.shift(); await srs.knew(w, list[w.in[0]].id); step(); }, 'Never ask, show another word instead')], end);
   }; step();
 }
 function drill(list, end, lesson = null) {
@@ -364,7 +380,7 @@ function drill(list, end, lesson = null) {
     if (!queue.length) { return showPage([el('h1', { textContent: lesson ? 'Learned' : 'Done' }), el('p', { className: 'tr', textContent: lesson ? `${total} new ${total === 1 ? 'word' : 'words'}. The first review is in 4 hours.` : `${right} of ${total} known at the first try.` }), row('Continue', end, '', 'main')], end); }
     const c = queue[0], head = el('h1', { textContent: `${done + 1} of ${total}` });
     const reply = async (ok) => { queue.shift(); const first = !missed.has(c.id);
-      if (lesson) { if (ok) { await srs.learn(c.word, lesson.id); done++; } else { missed.add(c.id); queue.push(c); } }
+      if (lesson) { if (ok) { await srs.learn(c.word, set.decks[c.word.in[0]]); done++; } else { missed.add(c.id); queue.push(c); } }
       else { if (first) await srs.answer(c, ok); if (ok) { done++; if (first) right++; } else { missed.add(c.id); queue.push(c); } }
       ask(); };
     showPage([head, card(c, false), row('Show the answer', () => showPage([head, card(c, true), row('I knew it', () => reply(true), '', 'main'), row('Not yet', () => reply(false), 'It comes back in a moment')], end), 'Think of the reading and the meaning first', 'main')], end);
@@ -373,7 +389,7 @@ function drill(list, end, lesson = null) {
 async function demo() { sound(); await choose('yomi.sfc', new Uint8Array(await (await fetch('demo/yomi.sfc')).arrayBuffer()), true); if (game?.demo && !core) launch(); else closeOverlay(); }
 // The page of the chosen game: before playing, and as the menu while it runs.
 async function menu() {
-  if (!game) return home(); if (view.open) close(); main = 'game';
+  if (!game) return home(); if (view.open) close(); main = 'game'; if (!overlay.classList.contains('on')) snap();
   const st = await Promise.all([1, 2, 3].map((n) => db.get('saves', `${game.id}:state${n}`))), run = !!core;
   const when = (s) => (s ? new Date(s.t).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : 'Empty');
   if (script) await dict.load(); if (!game) return;
@@ -387,11 +403,11 @@ async function menu() {
       : st.map((x, i) => x && row(`Play from save ${i + 1}`, () => launch(x.data), when(x)))),
     script ? row('Prepare the whole game', () => preparePage(), done === all ? '100% ready: help without waiting, also offline' : !never() ? `Ready, ${all - done} could be better` : done ? `${percent(done, all)} ready` : 'Exact text, help without waiting, also offline') : null,
     past.length || run ? row('Review dialogue', () => reviewPage(), 'Read past scenes with their translation') : null, j ? row('Train its words', () => trainPage(j, menu), 'A few new words a day') : null, j ? row('Level and most used words', () => gamePage(j, menu), 'Difficulty, length, JLPT') : null, row('Saved words', wordsPage), row('Notes for the translator', notesPage, 'Names and ways of speaking in this game'), row('Settings', settingsPage),
-    run ? row('Restart game', () => { core.reset(); watcher.reset(); closeOverlay(); }) : null, row('Home', home, 'Back to the start screen to open another game')].filter(Boolean), run ? closeOverlay : home);
+    run ? row('Restart game', () => { core.reset(); watcher.reset(); closeOverlay(); }) : null, run || game.demo ? null : row('Remove from my games', removePage), row('Home', home, 'Back to the start screen')].filter(Boolean), run ? closeOverlay : game.demo ? home : gamesPage);
 }
 function notesPage() {
   const t = el('textarea', { rows: 6, value: game.notes, placeholder: 'Example: シャンプー is a girl who speaks broken Japanese.' });
-  t.oninput = () => { game.notes = t.value; if (!game.demo) db.put('games', game); };
+  t.oninput = () => { game.notes = t.value; if (!game.demo) db.putGame(game); };
   showPage([el('h1', { textContent: 'Notes for the translator' }), t, el('p', { className: 'tr', textContent: 'Sent with each translation to help with names and speech.' })], menu); t.focus();
 }
 /* ---------- prepare a whole known game in advance ---------- */
@@ -439,7 +455,7 @@ async function preparePage(note = game?.why || '') {
   if (batch) batch.tell = tell;
   const go = batch ? row('Pause', () => { batch.stop = true; go.firstChild.data = 'Finishing the current lines…'; }, 'What is ready stays ready', 'main') : left ? row(!first ? game.best ? 'Continue the better version' : `Improve ${left} weak ${left === 1 ? 'line' : 'lines'}` : done ? 'Continue' : 'Start', () => { if (!set.apiKey) return settingsPage(); game.why = ''; prepareAll((e) => batch?.tell ? batch.tell(e) : preparePage.last?.(e)); preparePage(); }, `${usd(left, using)}. ${first ? 'You can play meanwhile.' : 'What is there now stays usable meanwhile.'}`, 'main') : null;
   preparePage.last = tell;
-  const best = 'claude-sonnet-5-6', better = !batch && !first && set.apiKey && !(game.best || set.model).includes('sonnet') ? row('Redo everything with the stronger model', () => { game.best = best; db.put('games', game); preparePage(''); }, `${usd(all, best)}, for more careful translations. Asks before it starts.`) : !batch && game.best && left ? row('Keep what is ready instead', () => { delete game.best; db.put('games', game); preparePage(''); }) : null;
+  const best = 'claude-sonnet-5-6', better = !batch && !first && set.apiKey && !(game.best || set.model).includes('sonnet') ? row('Redo everything with the stronger model', () => { game.best = best; db.putGame(game); preparePage(''); }, `${usd(all, best)}, for more careful translations. Asks before it starts.`) : !batch && game.best && left ? row('Keep what is ready instead', () => { delete game.best; db.putGame(game); preparePage(''); }) : null;
   showPage([el('h1', { textContent: script.title }), count, bar, msg, go, better,
     know.length ? el('p', { className: 'tr', textContent: wk.on() ? `You know ${Math.round(known / know.length * 100)}% of the ${know.length} different words found so far.` : `${know.length} different words found so far.` }) : null,
     learn.length ? el('p', { className: 'who', textContent: wk.on() ? 'Most useful new words' : 'Most frequent words' }) : null, ...learn.map((m) => el('div', { className: 'freq' }, wordRuby(m.w, 'b'), el('span', { textContent: langs().map((g) => m.w[g]).filter(Boolean).join(' / ') }), el('small', { textContent: m.n + '×' })))].filter(Boolean), menu);
@@ -508,7 +524,7 @@ function settingsPage() {
     choice('Prepare help while I play', 'ahead', [['auto', 'When I use it often'], ['always', 'Always'], ['off', 'Never']], 'Faster, but also pays for text you skip'),
     choice('Model', 'model', [['claude-haiku-5-5', 'Haiku 5.5 (fast)'], ['claude-sonnet-5-6', 'Sonnet 5.6 (stronger)']], 'Sonnet costs much more per screen'),
     choice('Panel position', 'panel', [['bottom', 'Bottom'], ['top', 'Top'], ['auto', 'Away from the text']], 'Retroid screen'), choice('Panel side', 'side', [['right', 'Right'], ['left', 'Left']], 'Phone sideways'),
-    choice('Pause while reading on two screens', 'thorPause', YN), choice('Swap A with B, X with Y', 'swap', YN, 'For controllers with the other layout'), choice('Button hints', 'hints', YN), choice('Large text', 'big', YN), el('div', { className: 'set' }, 'Volume', vol), app ? null : row('Change keys', () => keysDialog()), row('Backup', backupPage, 'Save or restore your progress and words'), el('p', { className: 'when', textContent: `Version ${VERSION}${speed.ms ? `. The game takes ${speed.ms.toFixed(1)} ms per frame; under 16 is full speed.` : ''}` })].filter(Boolean), goBack);
+    choice('Pause while reading on two screens', 'thorPause', YN), choice('Swap A with B, X with Y', 'swap', YN, 'For controllers with the other layout'), choice('Button hints', 'hints', YN), choice('Large text', 'big', YN), choice('Demo on the start screen', 'demo', YN), el('div', { className: 'set' }, 'Volume', vol), app ? null : row('Change keys', () => keysDialog()), row('Backup', backupPage, 'Save or restore your progress and words'), el('p', { className: 'when', textContent: `Version ${VERSION}${speed.ms ? `. The game takes ${speed.ms.toFixed(1)} ms per frame; under 16 is full speed.` : ''}` })].filter(Boolean), goBack);
 }
 function wordsPage() {
   const list = [...words.values()].sort((a, b) => b.t - a.t), g = langs();
@@ -562,6 +578,10 @@ function act(b) { // one press
   if (overlay.classList.contains('on')) {
     const f = [...overlay.querySelectorAll('button:not(:disabled),select,input,textarea,a.row')], i = f.indexOf(document.activeElement);
     const v = document.activeElement; if (/left|right/.test(b) && (v?.tagName === 'SELECT' || v?.type === 'range')) return nudge(v, b === 'right' ? 1 : -1);
+    if (/up|down/.test(b) && v?.classList.contains('tile')) { // tiles: the one above or below
+      const a = v.getBoundingClientRect(), near = [...overlay.querySelectorAll('.tile')].map((t) => [t, t.getBoundingClientRect()]).filter(([, r]) => (b === 'down' ? r.top > a.top + 5 : r.top < a.top - 5)).sort(([, p], [, q]) => Math.abs(p.top - a.top) - Math.abs(q.top - a.top) || Math.abs(p.left - a.left) - Math.abs(q.left - a.left))[0];
+      if (near) return near[0].focus(); const t = f.filter((x) => !x.classList.contains('tile')), y = f.indexOf(v); return (b === 'down' ? t.find((x) => f.indexOf(x) > y) : t.findLast((x) => f.indexOf(x) < y))?.focus();
+    }
     // past the last button, or back up to one that is out of sight, the page itself scrolls
     if (b === 'down' && f.length && i === f.length - 1) return overlay.scrollBy(0, 90);
     if (b === 'up' && i >= 0 && !v.closest('.top') && v.getBoundingClientRect().bottom < overlay.getBoundingClientRect().top) return overlay.scrollBy(0, -90);
@@ -609,6 +629,7 @@ function usePad(now) {
 const APP = { r2: 'step', l2: 'full', l3: 'review', r3: 'menu' };
 globalThis.yomiPad = (list) => { if (list) sound(); usePad(new Set(list.split(',').filter(Boolean).map((b) => APP[b] || b))); };
 globalThis.yomiPicked = async (what, name) => { try { const f = new File([await (await fetch('picked?' + Date.now())).blob()], name); await (what === 'restore' ? restoreFile : openFile)(f); } catch (e) { console.error(e); toast('This file could not be read.'); } };
+globalThis.yomiFolder = (list) => foundPage(list.map((x, i) => ({ ...x, file: async () => new File([await (await fetch(`picked?i=${i}&${Date.now()}`)).blob()], x.name) })));
 globalThis.yomiSaved = (ok) => toast(ok ? 'Backup exported' : 'The backup could not be saved.');
 for (const b of document.querySelectorAll('#touch button')) {
   const n = b.dataset.b || b.dataset.do;
@@ -635,10 +656,54 @@ function fill() { const w = screen.width, h = screen.height, d = w < h ? 'portra
 if (app) document.body.classList.add('app');
 $('#device').onchange = (e) => { set.device = e.target.value; keep(); e.target.blur(); render(); fit(); };
 $('#keysBtn').onclick = () => keysDialog(); addEventListener('resize', fit);
-$('#file').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) openFile(f); };
+const listed = (files) => [...files].map((f) => ({ name: f.name, size: f.size, file: () => f }));
+$('#file').onchange = (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length === 1) openFile(f[0]); else if (f.length) foundPage(listed(f)); };
+$('#folder').onchange = (e) => { const f = [...e.target.files]; e.target.value = ''; foundPage(listed(f)); };
+/* ---------- the player's games ---------- */
+const shelf = async () => (await db.all('games')).filter((g) => g.have && !g.demo).sort((a, b) => b.used - a.used || a.name.localeCompare(b.name));
+async function openGame(g) { const bytes = await db.get('roms', g.id); if (!bytes) return toast('This game is no longer on this device. Add it again.'); await choose(g.name + (g.system === 'nes' ? '.nes' : '.sfc'), bytes); }
+async function gamesPage() {
+  await jiten.load().catch(() => {}); const list = await shelf(), info = (g) => [g.system.toUpperCase(), levelOf(jiten.match(g.name, g.system))].filter(Boolean).join(', ');
+  const tile = (g) => el('button', { className: 'tile', onclick: () => openGame(g) }, g.shot ? el('img', { src: g.shot, alt: '' }) : el('span', { className: 'blank', textContent: g.name.replace(/\s*[([].*$/, '') }), el('span', { className: 'name', textContent: g.name }), el('small', { textContent: info(g) }));
+  const look = list.length ? el('div', { className: 'set' }, el('span', {}, 'Show as'), (() => { const x = el('select', { ariaLabel: 'Show as' }, el('option', { value: '', textContent: 'List' }), el('option', { value: '1', textContent: 'Tiles' })); x.value = set.tiles ? '1' : ''; x.onchange = () => { set.tiles = !!x.value; keep(); gamesPage(); }; return x; })()) : null;
+  showPage([el('h1', { textContent: 'Start a game' }), list.length ? null : el('p', { className: 'tr', textContent: 'Your games appear here. They stay on this device.' }),
+    ...(set.tiles && list.length ? [el('div', { className: 'tiles' }, ...list.map(tile), el('button', { className: 'tile', onclick: () => addPage() }, el('span', { className: 'blank plus', textContent: '+' }), el('span', { className: 'name', textContent: 'Add games' })))]
+      : [...list.map((g) => row(g.name, () => openGame(g), info(g), 'game')), row('+ Add games', () => addPage(), 'Files, or a whole folder')]), look].filter(Boolean), home);
+}
+const GAME = /\.(sfc|smc|swc|fig|nes|zip)$/i, size = (n) => (n < 1e6 ? Math.max(1, Math.round(n / 1e3)) + ' KB' : Math.round(n / 1e6) + ' MB');
+const addPage = () => showPage([el('h1', { textContent: 'Add games' }), row('Choose files', () => pickFile('file'), 'NES or SNES, also inside a .zip', 'main'), app || 'webkitdirectory' in $('#folder') ? row('Scan a folder', () => pickFile('folder'), 'Also looks in the folders inside it') : null, el('p', { className: 'when', textContent: `${app ? '' : 'You can also drop files onto this page. '}Games are copied into Yomikomi and are never sent anywhere.` })].filter(Boolean), gamesPage);
+// found: [{ name, size, file() }]
+function foundPage(found) {
+  found = found.filter((f) => GAME.test(f.name) && !f.name.startsWith('.') && f.size < 64e6).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 2000);
+  if (!found.length) return showPage([el('h1', { textContent: 'No games found' }), el('p', { className: 'tr', textContent: 'Yomikomi looks for .sfc, .smc, .nes and .zip files.' }), row('Scan another folder', () => pickFile('folder'))], addPage);
+  const off = new Set(), go = row('', () => add(), ' ', 'main'), mark = (f) => `${off.has(f) ? '□' : '■'} ${f.name.replace(/\.[^.]+$/, '')}`;
+  const count = () => { const l = found.filter((f) => !off.has(f)); go.firstChild.data = `Add ${l.length} ${l.length === 1 ? 'game' : 'games'}`; go.lastChild.textContent = size(l.reduce((n, f) => n + f.size, 0)) + ' on this device'; };
+  const all = row('Choose none', () => { const none = off.size < found.length; off.clear(); if (none) found.forEach((f) => off.add(f)); rows.forEach((r, i) => { r.firstChild.data = mark(found[i]); }); all.firstChild.data = none ? 'Choose all' : 'Choose none'; count(); });
+  const rows = found.map((f) => { const r = row(mark(f), () => { if (!off.delete(f)) off.add(f); r.firstChild.data = mark(f); count(); }, size(f.size)); return r; });
+  let busy = false;
+  const add = async () => {
+    if (busy) return; busy = true; const list = found.filter((f) => !off.has(f)), have = new Set((await shelf()).map((g) => g.id)); let n = 0, twice = 0, bad = 0;
+    for (const [i, f] of list.entries()) {
+      go.firstChild.data = `Adding ${i + 1} of ${list.length}…`;
+      try { const r = await db.readRom(await f.file()), id = await db.hash(r.bytes); if (have.has(id)) { twice++; continue; } const system = systemFor(r.name, r.bytes), old = await db.get('games', id), name = r.name.replace(/\.[^.]+$/, '').replace(/^.*[\\/]/, ''); await db.putGame({ notes: startNotes(r.name), used: 0, ...old, id, name, system, bytes: r.bytes }); have.add(id); n++; }
+      catch (e) { if (/quota/i.test(e?.name + e?.message)) { toast('There is no more room on this device.'); break; } bad++; }
+    }
+    await gamesPage(); toast([`${n} added`, twice && `${twice} already here`, bad && `${bad} not readable`].filter(Boolean).join(', '));
+  };
+  count(); showPage([el('h1', { textContent: `${found.length} ${found.length === 1 ? 'game' : 'games'} found` }), go, all, el('p', { className: 'who', textContent: 'Files' }), ...rows], addPage);
+}
+// a small picture of the game for its tile; screens of one colour are skipped
+function snap() {
+  if (!core || !game || game.demo || !pic) return; const d = pic.data, seen = new Set(); for (let i = 0; i < d.length; i += 4 * 97) seen.add(d[i] >> 4 << 8 | d[i + 1] >> 4 << 4 | d[i + 2] >> 4);
+  if (seen.size > 5) { game.shot = canvas.toDataURL('image/jpeg', 0.75); db.putGame(game); }
+}
+function removePage() {
+  const g = game; showPage([el('h1', { textContent: 'Remove this game?' }), el('p', { className: 'tr', textContent: `${g.name} disappears from your games. Its saves, prepared help and words stay, in case you add it again.` }),
+    row('Keep it', menu, '', 'main'), row('Remove', async () => { const { bytes, ...rest } = g; await db.del('roms', g.id); await db.put('games', { ...rest, have: false }); if (batch) batch.stop = true; game = null; script = null; main = 'home'; await gamesPage(); toast('Removed'); })], menu);
+}
 const pickFile = (id) => (app ? app.pick(id) : $('#' + id).click());
 async function openFile(f) { await sound(); try { const r = await db.readRom(f); await choose(r.name, r.bytes); } catch (e) { toast(e.message); } }
-addEventListener('dragover', (e) => e.preventDefault()); addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) openFile(f); });
+addEventListener('dragover', (e) => e.preventDefault()); addEventListener('drop', (e) => { e.preventDefault(); const f = [...e.dataTransfer.files]; if (f.length === 1) openFile(f[0]); else if (f.length) foundPage(listed(f)); });
 
 for (const w of await db.all('words')) words.set(w.id, w);
 checkUpdate(); addEventListener('focus', checkUpdate);
