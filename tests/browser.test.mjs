@@ -34,7 +34,7 @@ const init = (first) => {
 await pg.addInitScript(init, line); const sent = () => pg.evaluate(() => window.sent.length);
 const shot = (n) => pg.screenshot({ path: `${out}/${n}.png` }), key = async (k, w = 120) => { await pg.keyboard.down(k); await pg.waitForTimeout(60); await pg.keyboard.up(k); await pg.waitForTimeout(w); };
 const text = () => pg.textContent('#panel');
-await pg.goto('http://localhost:8137/'); await pg.waitForSelector('.home'); await shot('1-home'); await pg.locator('.studio').scrollIntoViewIfNeeded(); assert((await pg.locator('.studio').boundingBox()).height > 60); await shot('1b-studio'); await pg.evaluate(() => { document.querySelector('#overlay').scrollTop = 0; });
+await pg.goto('http://localhost:8137/'); await pg.waitForSelector('.home'); assert.match(await pg.textContent('.plays'), /Famicom \(NES\)Super Famicom \(SNES\)/); await shot('1-home'); await pg.locator('.studio').scrollIntoViewIfNeeded(); assert((await pg.locator('.studio').boundingBox()).height > 60); await shot('1b-studio'); await pg.evaluate(() => { document.querySelector('#overlay').scrollTop = 0; });
 await pg.click('text=Try the demo'); await pg.waitForFunction(() => yomi.core); await pg.waitForTimeout(3300);
 assert.equal(await pg.evaluate(() => yomi.past.length), 1, 'one text box noticed'); await shot('2-play');
 await key('x', 2600); assert.equal(await pg.evaluate(() => yomi.core.ram()[0x10]), 1, 'A turns the page'); assert.equal(await pg.evaluate(() => yomi.past.length), 2);

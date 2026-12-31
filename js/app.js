@@ -12,7 +12,7 @@ import { pad, NAMES } from './pads.js';
 import { run as runAll, bare, percent } from './prepare.js';
 import * as db from './store.js';
 
-const VERSION = '2026-12-31.7'; // keep the same as version.txt
+const VERSION = '2026-12-31.8'; // keep the same as version.txt
 const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null && k !== false)); return n; };
 const set = db.loadSettings();
@@ -286,11 +286,13 @@ const marked = (n, s) => { if (s?.sys) n.replaceChildren(...s.sys.map(pad), s.te
 const row = (t, f, sub, cls = '') => el('button', { className: 'row ' + cls, onclick: f }, t, sub ? marked(el('small'), sub) : null);
 let main = 'home'; // the page that Settings, words and backups return to
 const goBack = () => (main === 'game' && game ? menu : home)(), leave = () => (core ? closeOverlay : menu)();
+// what Yomikomi can play today
+const plays = () => el('p', { className: 'plays' }, el('span', {}, pad('nes'), 'Famicom (NES)'), el('span', {}, pad('snes'), 'Super Famicom (SNES)'));
 const studio = () => el('div', { className: 'studio', role: 'img', ariaLabel: 'and beyond (studio)' });
 async function home() {
   main = 'home'; await jiten.load().catch(() => {}); await srs.load().catch(() => {}); const waiting = srs.due().length;
   const n = (await shelf()).length;
-  showPage([el('img', { className: 'logo', src: 'icon.svg', alt: '' }), el('div', { className: 'mark', textContent: '読み込み' }), el('p', { textContent: 'Play old games. Learn Japanese.' }),
+  showPage([el('img', { className: 'logo', src: 'icon.svg', alt: '' }), el('div', { className: 'mark', textContent: '読み込み' }), el('p', { textContent: 'Play old games. Learn Japanese.' }), plays(),
     set.demo ? row('Try the demo', demo, 'No game or API key needed') : null, row('Start a game', () => gamesPage(), n ? `${n} ${n === 1 ? 'game' : 'games'}` : 'Add your NES and SNES games', 'main'),
     row('Word training', () => trainPage(), waiting ? `${waiting} ${waiting === 1 ? 'review' : 'reviews'} waiting` : 'Learn the words of your games before you play them'), row('Find a game', () => findPage(), 'Levels, and how many of the words you know'), row('Saved words', wordsPage), row('Settings', settingsPage), row('Backup', backupPage), studio()].filter(Boolean), core ? closeOverlay : null);
   $('.page').classList.add('home');
@@ -721,11 +723,11 @@ async function gamesPage() {
       : [...list.map((g) => row(g.name, () => openGame(g), info(g), 'game')), row('+ Add games', () => addPage(), 'Files, or a whole folder')]), look, art && list.length ? el('p', { className: 'when', textContent: 'Covers come from the libretro thumbnails collection on the internet, which can see which covers are asked for. They belong to the games\' publishers.' }) : null].filter(Boolean), home);
 }
 const GAME = /\.(sfc|smc|swc|fig|nes|zip)$/i, size = (n) => (n < 1e6 ? Math.max(1, Math.round(n / 1e3)) + ' KB' : Math.round(n / 1e6) + ' MB');
-const addPage = () => showPage([el('h1', { textContent: 'Add games' }), row('Choose files', () => pickFile('file'), 'NES or SNES, also inside a .zip', 'main'), app || 'webkitdirectory' in $('#folder') ? row('Scan a folder', () => pickFile('folder'), 'Also looks in the folders inside it') : null, el('p', { className: 'when', textContent: `${app ? '' : 'You can also drop files onto this page. '}Games are copied into Yomikomi and are never sent anywhere.` })].filter(Boolean), gamesPage);
+const addPage = () => showPage([el('h1', { textContent: 'Add games' }), el('p', { className: 'tr', textContent: 'Yomikomi plays games of these consoles for now:' }), plays(), row('Choose files', () => pickFile('file'), '.nes, .sfc or .smc, also inside a .zip', 'main'), app || 'webkitdirectory' in $('#folder') ? row('Scan a folder', () => pickFile('folder'), 'Also looks in the folders inside it') : null, el('p', { className: 'when', textContent: `${app ? '' : 'You can also drop files onto this page. '}Games are copied into Yomikomi and are never sent anywhere.` }), el('p', { className: 'when', textContent: 'Planned, not ready yet: Game Boy Advance, then PlayStation.' })].filter(Boolean), gamesPage);
 // found: [{ name, size, file() }]
 function foundPage(found) {
   found = found.filter((f) => GAME.test(f.name) && !f.name.startsWith('.') && f.size < 64e6).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 2000);
-  if (!found.length) return showPage([el('h1', { textContent: 'No games found' }), el('p', { className: 'tr', textContent: 'Yomikomi looks for .sfc, .smc, .nes and .zip files.' }), row('Scan another folder', () => pickFile('folder'))], addPage);
+  if (!found.length) return showPage([el('h1', { textContent: 'No games found' }), el('p', { className: 'tr', textContent: 'Yomikomi plays Famicom (NES) and Super Famicom (SNES) games for now. It looks for .nes, .sfc, .smc and .zip files.' }), row('Scan another folder', () => pickFile('folder'))], addPage);
   const off = new Set(), go = row('', () => add(), ' ', 'main'), mark = (f) => `${off.has(f) ? '□' : '■'} ${f.name.replace(/\.[^.]+$/, '')}`;
   const count = () => { const l = found.filter((f) => !off.has(f)); go.firstChild.data = `Add ${l.length} ${l.length === 1 ? 'game' : 'games'}`; go.lastChild.textContent = size(l.reduce((n, f) => n + f.size, 0)) + ' on this device'; };
   const all = row('Choose none', () => { const none = off.size < found.length; off.clear(); if (none) found.forEach((f) => off.add(f)); rows.forEach((r, i) => { r.firstChild.data = mark(found[i]); }); all.firstChild.data = none ? 'Choose all' : 'Choose none'; count(); });
