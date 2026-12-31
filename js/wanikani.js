@@ -1,6 +1,10 @@
 // Reads WaniKani progress (read only) and tells how well a word is known.
 import { hira } from './dict.js';
 import { status as trained } from './srs.js';
+import { level } from './jlpt.js';
+// without WaniKani: words up to a JLPT level count as known (5 = N5 … 1 = N1, 6 = just starting, 0 = not told)
+let base = 0; export const assume = (n) => { base = +n || 0; };
+export const aware = () => !!data || base > 0;
 const API = 'https://api.wanikani.com/v2/', KEY = 'yomikomi:wk';
 let data = null, byWord = new Map(), byKana = new Map(); // data: { user, level, at, stamp, items: { id: [word, 'reading,reading', stage] } }
 const clean = (s) => s.replace(/[〜～~]/g, '');
@@ -19,7 +23,7 @@ export function info() { const s = Object.values(data?.items || {}); return data
 
 // 'known' (Guru and above), 'learning' (Apprentice), 'new', or '' when WaniKani is off or the word is not one to learn
 export function status(w) {
-  if (!w.c) return ''; const own = trained(w.d); if (own === 'known' || !data) return own;
+  if (!w.c) return ''; const own = trained(w.d); if (own === 'known') return own; if (base && level(w.d) >= base) return own || 'known'; if (!data) return own || (base ? 'new' : '');
   const tries = [w.d, w.d.replace(/する$/, ''), w.d.replace(/^[おごお御]/, ''), w.k]; let st = Math.max(0, ...tries.map((t) => (t && byWord.get(t)) || 0));
   if (!st && /^[ぁ-ゖァ-ヶー]+$/.test(w.d) && w.d.length >= 3) { const a = byKana.get(hira(w.d)); if (a?.length === 1) st = a[0]; } // written in kana, and only one word sounds like that
   return st >= 5 ? 'known' : st > 0 ? 'learning' : own || 'new';

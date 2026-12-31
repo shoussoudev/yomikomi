@@ -12,3 +12,6 @@ Not affiliated with Nintendo or any game publisher.
 
 ## JLPT word lists
 `data/jlpt.json`: from Jonathan Waller's JLPT Resources (http://www.tanos.co.uk/jlpt/, CC BY), as corrected by [stephenmk/yomitan-jlpt-vocab](https://github.com/stephenmk/yomitan-jlpt-vocab) (CC BY-SA 4.0), shortened to word and level; under CC BY-SA 4.0. `data/own.json` and `data/words/ranma-akanekodan.json`: word counts by Yomikomi, meanings from JMdict (EDRDG licence).
+
+## Game covers
+Covers are not part of this project. They are shown from the [libretro thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails) server when the player chooses covers; they belong to the games' publishers. `data/covers.json` (names and checksums, shortened) comes from [libretro-database](https://github.com/libretro/libretro-database), CC BY-SA 4.0.

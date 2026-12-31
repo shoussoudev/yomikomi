@@ -23,4 +23,9 @@ export function forecast(words, known, perDay, days) {
   const all = words.reduce((n, w) => n + w.n, 0) || 1, has = words.filter(known), rest = words.filter((w) => !known(w)), sum = (l) => l.reduce((n, w) => n + w.n, 0);
   return { now: Math.floor(sum(has) / all * 100), then: Math.floor((sum(has) + sum(rest.slice(0, perDay * days))) / all * 100) };
 }
+// when to remind next: five words (or all there are) waiting, four hours after the last reminder at the earliest, between 8 and 22 h
+export function remindAt(now = Date.now(), last = 0) {
+  const t = [...cards.values()].filter((c) => c.stage < DONE).map((c) => c.due).sort((a, b) => a - b); if (!t.length) return null;
+  const d = new Date(Math.max(now, last ? last + 4 * H : 0, t[Math.min(4, t.length - 1)])), h = d.getHours(); if (h >= 22) d.setDate(d.getDate() + 1); if (h >= 22 || h < 8) d.setHours(8, 0, 0, 0); return d.getTime();
+}
 export const inWords = (ms) => (ms < 90 * 60e3 ? `${Math.max(1, Math.round(ms / 60e3))} min` : ms < 36 * H ? `${Math.round(ms / H)} hours` : `${Math.round(ms / D)} days`);

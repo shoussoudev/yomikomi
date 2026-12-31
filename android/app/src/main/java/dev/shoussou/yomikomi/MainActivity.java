@@ -112,6 +112,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void save(String name, String base64) { byte[] d = Base64.decode(base64, Base64.DEFAULT); runOnUiThread(() -> { saving = d; ask(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, name), SAVE); }); }
         @JavascriptInterface public void open(String url) { Uri u = Uri.parse(url); if ("https".equals(u.getScheme())) runOnUiThread(() -> browse(u)); }
         @JavascriptInterface public void keyboard() { runOnUiThread(() -> { web.requestFocus(); getSystemService(InputMethodManager.class).showSoftInput(web, 0); }); }
+        /** Reminder of word reviews at a time in milliseconds; 0 turns it off. */
+        @JavascriptInterface public void remind(double at, String text) {
+            Reminder.set(MainActivity.this, (long) at, text);
+            if (at > 0 && android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) runOnUiThread(() -> requestPermissions(new String[] { "android.permission.POST_NOTIFICATIONS" }, 4));
+        }
         @JavascriptInterface public void leave() { runOnUiThread(() -> moveTaskToBack(true)); }
     }
     private void ask(Intent i, int code) { try { startActivityForResult(i, code); } catch (ActivityNotFoundException e) { Toast.makeText(this, "No file app found", Toast.LENGTH_LONG).show(); } }
