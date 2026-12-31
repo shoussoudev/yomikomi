@@ -10,7 +10,7 @@ import * as jlpt from './jlpt.js';
 import { run as runAll, bare, percent } from './prepare.js';
 import * as db from './store.js';
 
-const VERSION = '2026-12-31.1'; // keep the same as version.txt
+const VERSION = '2026-12-31.2'; // keep the same as version.txt
 const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null && k !== false)); return n; };
 const set = db.loadSettings();
@@ -397,7 +397,7 @@ function notesPage() {
 /* ---------- prepare a whole known game in advance ---------- */
 let batch = null; // { stop, done, note }
 // ready means: the game's exact text, whole sentences, every translation there. Doubtful words are asked again once (answers from before version 2), and with game.best everything is redone by that model.
-const good = (h, v) => usable(h) && faithful(h.lines, v) && whole(h) && (h.v >= 2 || !h.lines.some((l) => l.words.some(dict.problem))) && (!game.best || h.m === game.best);
+const good = (h, v) => usable(h) && faithful(h.lines, v) && (h.ok || whole(h)) && (h.v >= 2 || !h.lines.some((l) => l.words.some(dict.problem))) && (!game.best || h.m === game.best);
 const missing = () => script.list.map((v, i) => i).filter((i) => !good(ready.get(script.list[i].at), script.list[i]));
 const never = () => script.list.filter((v) => !usable(ready.get(v.at))).length;
 async function prepareAll(tell) {
@@ -409,15 +409,20 @@ async function prepareAll(tell) {
   const last = new Map(), ask = async (s) => {
     const r = await translate({ model, langs: L, game: script.title, notes: [g.notes, script?.about].filter(Boolean).join(' '), before: [], script: { batch: s.map((i) => all[i]), near: all.slice(Math.max(0, s[0] - 3), s[0]) } }, set.apiKey); spent(r.usage, 0, model, s.length);
     if (game !== g) return [];
-    for (const x of r.speeches) { const i = s.length === 1 ? s[0] : s[x.n - 1], v = all[i]; if (!v) continue; if (!faithful(x.lines, v)) { if (s.length === 1) last.set(i, x.lines); continue; } const h = tidy({ lines: x.lines, langs: L, v: 2, m: model }, script.names); if (!whole(h)) continue; for (const l of h.lines) l.text = v.text; named(h, v); keepReady(v.at, h); }
+    for (const x of r.speeches) { const i = s.length === 1 ? s[0] : s[x.n - 1], v = all[i]; if (!v) continue; if (!faithful(x.lines, v)) { last.set(i, x.lines); continue; } const h = tidy({ lines: x.lines, langs: L, v: 2, m: model }, script.names); if (!whole(h)) { last.set(i, x.lines); continue; } for (const l of h.lines) l.text = v.text; named(h, v); keepReady(v.at, h); }
     return s.filter((i) => !good(ready.get(all[i].at), all[i]));
   };
   const { aside, error } = await runAll({ groups, ask, job: me, tell });
   document.removeEventListener('visibilitychange', awake); lock?.release().catch(() => {}); if (batch === me) batch = null; const asked = me.stop && !error; me.stop = true; if (game !== g) return;
-  // last resort: the game's exact text with the translation, without separate words
-  let plain = 0; for (const i of aside) { const v = all[i], a = last.get(i); if (!a?.length || !L.every((l) => a.some((x) => x[l]))) continue; const h = { langs: L, v: 2, m: model, lines: [{ speaker: '', text: v.text, note: L[0] === 'fr' ? 'Les mots de cette phrase n’ont pas pu être séparés.' : 'The words of this line could not be separated.', words: v.text.split(/([\s　]+)/).filter(Boolean).map((t) => ({ t, k: t, r: t, d: t, c: false, ...Object.fromEntries(L.map((l) => [l, ''])) })), ...Object.fromEntries(L.map((l) => [l, a.map((x) => x[l]).filter(Boolean).join(' ')])) }] }; named(h, v); keepReady(v.at, h); plain++; }
-  const out = aside.length - plain;
-  g.why = error ? `Stopped: ${error.message} What is ready is saved.` : out && !asked ? `Finished, except ${out} ${out === 1 ? 'speech' : 'speeches'} Claude did not answer properly. Continue asks again.` : '';
+  // last resort, so that no line is asked for ever: the best words and translation there are, from the last answer, then from before
+  const joined = (lines, l) => (lines || []).map((x) => x[l]?.trim()).filter(Boolean).join(' '), fr = L[0] === 'fr';
+  if (!asked && !error) for (const i of aside) {
+    const v = all[i], a = last.get(i), old = ready.get(v.at)?.lines, was = old && faithful(old, v) ? old : null, from = a && faithful(a, v) ? a : was;
+    const tr = Object.fromEntries(L.map((l) => [l, joined(a, l) || joined(was, l)])), words = from ? from.flatMap((x) => x.words) : v.text.split(/([\s　]+)/).filter(Boolean).map((t) => ({ t, k: t, r: t, d: t, c: false, ...Object.fromEntries(L.map((l) => [l, ''])) }));
+    const note = L.some((l) => !tr[l]) ? (fr ? 'Pas de traduction reçue pour cette phrase.' : 'No translation came back for this line.') : from ? '' : fr ? 'Les mots de cette phrase n’ont pas pu être séparés.' : 'The words of this line could not be separated.';
+    const h = tidy({ langs: L, v: 2, m: model, ok: true, lines: [{ speaker: '', text: v.text, note, words, ...tr }] }, script.names); named(h, v); keepReady(v.at, h);
+  }
+  g.why = error ? `Stopped: ${error.message} What is ready is saved.` : '';
   if (error) toast('The preparation stopped. Its page says why.'); else if (!asked) toast('The whole game is prepared'); tell(g.why);
 }
 // the answer must contain the game's text, nothing else
