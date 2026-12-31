@@ -12,7 +12,7 @@ import { pad, NAMES } from './pads.js';
 import { run as runAll, bare, percent } from './prepare.js';
 import * as db from './store.js';
 
-const VERSION = '2026-12-31.5'; // keep the same as version.txt
+const VERSION = '2026-12-31.6'; // keep the same as version.txt
 const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null && k !== false)); return n; };
 const set = db.loadSettings();
@@ -286,12 +286,13 @@ const marked = (n, s) => { if (s?.sys) n.replaceChildren(...s.sys.map(pad), s.te
 const row = (t, f, sub, cls = '') => el('button', { className: 'row ' + cls, onclick: f }, t, sub ? marked(el('small'), sub) : null);
 let main = 'home'; // the page that Settings, words and backups return to
 const goBack = () => (main === 'game' && game ? menu : home)(), leave = () => (core ? closeOverlay : menu)();
+const studio = () => el('div', { className: 'studio', role: 'img', ariaLabel: 'and beyond (studio)' });
 async function home() {
   main = 'home'; await jiten.load().catch(() => {}); await srs.load().catch(() => {}); const waiting = srs.due().length;
   const n = (await shelf()).length;
   showPage([el('img', { className: 'logo', src: 'icon.svg', alt: '' }), el('div', { className: 'mark', textContent: '読み込み' }), el('p', { textContent: 'Play old games. Learn Japanese.' }),
     set.demo ? row('Try the demo', demo, 'No game or API key needed') : null, row('Start a game', () => gamesPage(), n ? `${n} ${n === 1 ? 'game' : 'games'}` : 'Add your NES and SNES games', 'main'),
-    row('Word training', () => trainPage(), waiting ? `${waiting} ${waiting === 1 ? 'review' : 'reviews'} waiting` : 'Learn the words of your games before you play them'), row('Find a game', () => findPage(), 'Levels, and how many of the words you know'), row('Saved words', wordsPage), row('Settings', settingsPage), row('Backup', backupPage)].filter(Boolean), core ? closeOverlay : null);
+    row('Word training', () => trainPage(), waiting ? `${waiting} ${waiting === 1 ? 'review' : 'reviews'} waiting` : 'Learn the words of your games before you play them'), row('Find a game', () => findPage(), 'Levels, and how many of the words you know'), row('Saved words', wordsPage), row('Settings', settingsPage), row('Backup', backupPage), studio()].filter(Boolean), core ? closeOverlay : null);
   $('.page').classList.add('home');
 }
 const levelOf = (j) => j && j.level != null && `${jiten.levelName(j)} (${(Math.floor(j.level * 10) / 10).toFixed(1)} of 5)`, long = (n) => `${(n < 10000 ? Math.round(n / 100) * 100 : Math.round(n / 1000) * 1000).toLocaleString('en')} characters`;
@@ -566,7 +567,7 @@ function settingsPage() {
     choice('Prepare help while I play', 'ahead', [['auto', 'When I use it often'], ['always', 'Always'], ['off', 'Never']], 'Faster, but also pays for text you skip'),
     choice('Model', 'model', [['claude-haiku-5-5', 'Haiku 5.5 (fast)'], ['claude-sonnet-5-6', 'Sonnet 5.6 (stronger)']], 'Sonnet costs much more per screen'),
     choice('Panel position', 'panel', [['bottom', 'Bottom'], ['top', 'Top'], ['auto', 'Away from the text']], 'Retroid screen'), choice('Panel side', 'side', [['right', 'Right'], ['left', 'Left']], 'Phone sideways'),
-    choice('Pause while reading on two screens', 'thorPause', YN), choice('Swap A with B, X with Y', 'swap', YN, 'For controllers with the other layout'), choice('Button hints', 'hints', YN), choice('Large text', 'big', YN), choice('Demo on the start screen', 'demo', YN), el('div', { className: 'set' }, 'Volume', vol), app ? null : row('Change keys', () => keysDialog()), row('Backup', backupPage, 'Save or restore your progress and words'), el('p', { className: 'when', textContent: `Version ${VERSION}${speed.ms ? `. The game takes ${speed.ms.toFixed(1)} ms per frame; under 16 is full speed.` : ''}` })].filter(Boolean), goBack);
+    choice('Pause while reading on two screens', 'thorPause', YN), choice('Swap A with B, X with Y', 'swap', YN, 'For controllers with the other layout'), choice('Button hints', 'hints', YN), choice('Large text', 'big', YN), choice('Demo on the start screen', 'demo', YN), el('div', { className: 'set' }, 'Volume', vol), app ? null : row('Change keys', () => keysDialog()), row('Backup', backupPage, 'Save or restore your progress and words'), el('p', { className: 'when', textContent: `Version ${VERSION}${speed.ms ? `. The game takes ${speed.ms.toFixed(1)} ms per frame; under 16 is full speed.` : ''}` }), studio()].filter(Boolean), goBack);
 }
 function wordsPage() {
   const list = [...words.values()].sort((a, b) => b.t - a.t), g = langs();

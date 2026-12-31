@@ -4,7 +4,7 @@ def ver = new File(web, 'version.txt').text.trim() // 2026-12-27.5
 def n = ver.tokenize('-.')*.toInteger()
 // The app is the web page itself, copied in. ".gz" is renamed because the Android tools unpack such files.
 def copyWeb = tasks.register('copyWeb', Sync) {
-    from(web) { include 'index.html', 'icon.svg', 'version.txt', 'NOTICE.md', 'css/**', 'js/**', 'cores/**', 'data/**', 'demo/**', 'dict/**', 'fonts/**'; rename { it.endsWith('.gz') ? it + '.bin' : it } }
+    from(web) { include 'index.html', 'icon.svg', 'studio.svg', 'version.txt', 'NOTICE.md', 'css/**', 'js/**', 'cores/**', 'data/**', 'demo/**', 'dict/**', 'fonts/**'; rename { it.endsWith('.gz') ? it + '.bin' : it } }
     into layout.buildDirectory.dir('web/www')
 }
 android {

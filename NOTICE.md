@@ -15,3 +15,6 @@ Not affiliated with Nintendo or any game publisher.
 
 ## Game covers
 Covers are not part of this project. They are shown from the [libretro thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails) server when the player chooses covers; they belong to the games' publishers. `data/covers.json` (names and checksums, shortened) comes from [libretro-database](https://github.com/libretro/libretro-database), CC BY-SA 4.0.
+
+## Studio logo
+`studio.svg` (and beyond (studio)) belongs to the project's owner and is not covered by the project's other licences.
