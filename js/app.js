@@ -13,9 +13,10 @@ import { run as runAll, bare, percent } from './prepare.js';
 import * as db from './store.js';
 import { $, el, row, ruby, wordRuby, framed, marked, chooser, YN, ago, studio, levelOf, long, credit, jlptCredit } from './ui.js';
 import { pages, LEVELS } from './words.js';
+import { clearText, Place, extent, lit, letters, withKanji } from './clear.js';
 import { phone, work, onInstall, installRow, backButton, reminders, badge } from './phone.js';
 
-const VERSION = '2027-01-02.3'; // keep the same as version.txt
+const VERSION = '2027-01-02.4'; // keep the same as version.txt
 const set = db.loadSettings();
 const stage = $('#stage'), panel = $('#panel'), overlay = $('#overlay'), canvas = $('#game'), ctx = canvas.getContext('2d', { alpha: false });
 let newer = false; // a newer version is online
@@ -73,7 +74,7 @@ function loop(t) {
   readPads();
   if (!core || paused()) { last = t; owed = 0; return; }
   owed = Math.min(owed + (t - last) * core.fps / 1000, 4); last = t;
-  let ran = false; while (owed >= 1) { const t0 = performance.now(); core.run(); speed.ms += (performance.now() - t0 - speed.ms) * 0.02; owed--; ran = true; if (core.frame % 4 === 0 && core.rgba) follow(), watcher.look(core.rgba, core.width, core.height); }
+  let ran = false; while (owed >= 1) { const t0 = performance.now(); core.run(); speed.ms += (performance.now() - t0 - speed.ms) * 0.02; owed--; ran = true; if (core.frame % 4 === 0 && core.rgba) follow(), watcher.look(core.rgba, core.width, core.height), clearly(); }
   if (ran && core.rgba && !(view.open && !view.live)) draw(core.rgba, core.width, core.height);
 }
 // Choosing a game opens its page; nothing runs until Play.
@@ -87,7 +88,7 @@ async function choose(name, bytes, demo) {
     game = { id, name: demo ? 'Yomikomi demo' : name.replace(/\.[^.]+$/, ''), system: systemFor(name, bytes), notes: old?.notes ?? startNotes(name), shot: old?.shot || '', crc: old?.crc || '', bytes, used: old?.used || 0, demo: !!demo, ...(old?.best ? { best: old.best } : {}) };
     pack = demo ? { help: await (await fetch('demo/help.json')).json(), page: () => core.ram()[0x10] } : null;
     // older answers profit from newer checks
-    script = known; ready = new Map(help); if (known) for (const [, h] of help) tidy(h, known.names); past = told; live = null; for (const e of past) if (e.at && usable(ready.get(e.at))) e.help = ready.get(e.at); view.i = past.length - 1;
+    script = known; ready = new Map(help); if (known) for (const [, h] of help) tidy(h, known.names); past = told; live = null; place = new Place(script?.box); clear.hide(); for (const e of past) if (e.at && usable(ready.get(e.at))) e.help = ready.get(e.at); view.i = past.length - 1;
     if (!demo) await db.putGame(game);
     render(); await menu();
   } catch (e) { console.error(e); toast(e.message || 'This game could not be opened.'); }
@@ -116,22 +117,35 @@ let seen = null, live = null; // live: the exact text written last, and for how 
 function follow() {
   if (!script) return; const ram = core.ram(), n = script.now(ram);
   // some games leave the old place in memory: keep the picture of the finished text, to notice when it is gone
-  if (live && script.done) { if (!script.done(ram)) live.n = 0; else if (++live.n === 8 && n !== null && live.e.at === script.list[n].at) { live.t = Date.now(); const t = findText(core.rgba, core.width, core.height); live.sig = t?.sig || null; if (t && live.e === past[past.length - 1]) picture(n, t); } }
+  if (live && script.done) { if (!script.done(ram)) live.n = 0; else if (++live.n === 8 && n !== null && live.e.at === script.list[n].at) { live.t = Date.now(); const t = boxed(n) || findText(core.rgba, core.width, core.height); live.sig = t?.sig || null; if (t && live.e === past[past.length - 1]) picture(n, t); } }
   if (n === seen) return; seen = n; if (n === null) return;
   const v = script.list[n], w = core.width, h = core.height, last = past[past.length - 1];
   if (last?.at === v.at && Date.now() - last.t < 3000) { live = { e: last, n: 0, sig: null }; return; }
   const e = { id: `${game.id}:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`, game: game.id, t: Date.now(), w, h, top: Math.round(h * 0.62), bottom: h, sig: null, at: v.at, shot: crop(core.rgba, w, h, 0, h, 1), help: ready.get(v.at) || null };
   push(e); prepare(e); live = { e, n: 0, sig: null };
 }
+// some games say themselves where their letters go
+function boxed(n) { const b = script.list[n].box, w = core.width, h = core.height; if (!b) return null; const sig = letters(core.rgba, w, h, b); return sig && { sig, w, h, top: Math.max(0, b.y0 - 8), bottom: Math.min(h, b.y1 + 12) }; }
 // the exact text on the screen now, or null when there is none or when it has been replaced by something else
 function showing() {
   const n = script ? script.now(core.ram()) : null; if (n === null || !script.done || live?.e.at !== script.list[n].at || live.n < 8) return n;
   if (!live.sig) return Date.now() - live.t < 2500 ? n : null;
-  let all = 0, lit = 0; const d = core.rgba; for (let i = 0; i < live.sig.length; i++) if (live.sig[i]) for (let k = 0; k < 8; k++) if (live.sig[i] >> k & 1) { all++; const q = (i * 8 + k) * 4; if (d[q] * 77 + d[q + 1] * 150 + d[q + 2] * 29 > 165 * 256) lit++; }
-  return lit > all * 0.9 ? n : null;
+  return lit(live.sig, core.rgba) ? n : null;
+}
+/* clear text: the current line in a sharp font, without stopping the game */
+const clear = clearText($('#clear'), $('#gamebox')); let place = new Place();
+function clearly() {
+  if (set.clear === 'off' || !core?.rgba || view.open || !past.length) return clear.hide(); const w = core.width, h = core.height, rgba = core.rgba, n = showing(), e = past[past.length - 1];
+  let text = '', who = '';
+  if (script && n !== null) {
+    const v = script.list[n]; ({ text, speaker: who } = v); const h1 = ready.get(v.at); if (set.clearKanji && usable(h1)) text = withKanji(text, h1.lines, dict.problem);
+    if (v.box) place.area = v.box; else if (live?.sig && live.e.at === v.at) { const a = extent(live.sig, w); if (!live.placed) { live.placed = true; if (!place.area || a.y0 < place.area.y1 && a.y1 > place.area.y0) place.add(a, h); } } else place.writing(rgba, w, h);
+  } else if (!e.at && e.sig && e.w === w && e.h === h && usable(e.help) && e.help.lines.length && lit(e.sig, rgba)) { text = e.help.lines.map((l) => l.text).join('　'); if (set.clearKanji) text = withKanji(text, e.help.lines, dict.problem); who = e.help.lines[0].speaker || ''; place.area = extent(e.sig, w); }
+  // ○○: a name only the game knows, so its own letters have to stay visible
+  if (text) clear.show({ text, who, mode: set.clear === 'over' && text.includes('○○') ? 'beside' : set.clear, a: place.get(w, h), w, h, rgba, device: set.device, big: set.big }); else clear.hide();
 }
 function picture(n, t) { // the box has finished writing: keep that picture
-  const e = past[past.length - 1]; if (!e || e.at !== script.list[n].at) return; Object.assign(e, { top: t.top, bottom: t.bottom, sig: t.sig, shot: crop(core.rgba, t.w, t.h, 0, t.h, 1) }); db.put('history', e); if (view.open && view.live) render();
+  const e = past[past.length - 1]; if (!e || e.at !== script.list[n].at) return; t = boxed(n) || t; Object.assign(e, { top: t.top, bottom: t.bottom, sig: t.sig, shot: crop(core.rgba, t.w, t.h, 0, t.h, 1) }); db.put('history', e); if (view.open && view.live) render();
 }
 function push(e) { past.push(e); db.put('history', e); sinceAsk++; while (past.length > 400) db.del('history', past.shift().id); if (thor()) { if (!view.open) view.i = past.length - 1; render(); } }
 function keepReady(at, h) { ready.set(at, h); readyDirty = true; for (const e of past) if (e.at === at) e.help = h; }
@@ -220,7 +234,7 @@ function fetchHelp() {
 // Get help ready before it is asked for: always, or only while the player keeps using it.
 function prepare(e) {
   if (!set.apiKey || !(e.sig || e.at) || usable(e.help) || Date.now() < quietUntil || jobs.size >= 3) return;
-  if (set.ahead === 'always' || (set.ahead === 'auto' && sinceAsk <= 10)) requestHelp(e, true);
+  if (set.ahead === 'always' || (set.clear !== 'off' && set.clearAll && !e.at) || (set.ahead === 'auto' && sinceAsk <= 10)) requestHelp(e, true);
 }
 const learnable = () => (current()?.help?.lines || []).flatMap((l) => l.words.filter((w) => w.c).map((w) => ({ w, l })));
 const wordId = (w) => w.d + '|' + w.r;
@@ -247,6 +261,7 @@ function sentences(lines) {
   } return out;
 }
 function render() {
+  if (view.open || !core) clear.hide(); clear.again();
   const e = current(), box = $('#gamebox'), atTop = set.device === 'rp2s' && (set.panel === 'top' || (set.panel === 'auto' && e && (e.top + e.bottom) / 2 > e.h / 2));
   stage.className = `dev-${set.device} ${atTop ? 'at-top' : 'at-bottom'} side-${set.side}${view.open ? ' reading' : ''}${set.big ? ' big' : ''}`;
   $('#device').value = set.device; const old = $('#scroll')?.scrollTop || 0;
@@ -373,7 +388,7 @@ async function menu() {
     ...(run ? [1, 2, 3].map((n) => el('div', { className: 'two' }, row(`Save ${n}`, async () => { await db.put('saves', { t: Date.now(), data: core.saveState() }, `${game.id}:state${n}`); closeOverlay(); toast(`Saved in ${n}`); }, when(st[n - 1])), row(`Load ${n}`, () => { if (!st[n - 1]) return toast('Nothing saved here yet'); core.loadState(st[n - 1].data); watcher.reset(); closeOverlay(); toast(`Loaded ${n}`); })))
       : st.map((x, i) => x && row(`Play from save ${i + 1}`, () => launch(x.data), when(x)))),
     script ? row('Prepare the whole game', () => preparePage(), done === all ? '100% ready: help without waiting, also offline' : !never() ? `Ready, ${all - done} could be better` : done ? `${percent(done, all)} ready` : 'Exact text, help without waiting, also offline') : null,
-    past.length || run ? row('Review dialogue', () => reviewPage(), 'Read past scenes with their translation') : null, j ? row('Train its words', () => trainPage(j, menu), 'A few new words a day') : null, j ? row('Level and most used words', () => gamePage(j, menu), 'Difficulty, length, JLPT') : null, row('Saved words', wordsPage), row('Notes for the translator', notesPage, 'Names and ways of speaking in this game'), row('Settings', settingsPage),
+    past.length || run ? row('Review dialogue', () => reviewPage(), 'Read past scenes with their translation') : null, j ? row('Train its words', () => trainPage(j, menu), 'A few new words a day') : null, j ? row('Level and most used words', () => gamePage(j, menu), 'Difficulty, length, JLPT') : null, row('Clear text', () => clearPage(menu), clearState()), row('Saved words', wordsPage), row('Notes for the translator', notesPage, 'Names and ways of speaking in this game'), row('Settings', settingsPage),
     run ? row('Restart game', () => { core.reset(); watcher.reset(); closeOverlay(); }) : null, run || game.demo ? null : row('Remove from my games', removePage), row('Home', home, 'Back to the start screen')].filter(Boolean), run ? closeOverlay : game.demo ? home : gamesPage);
 }
 function notesPage() {
@@ -494,6 +509,15 @@ function tick() {
   localStorage.setItem(LAST, now); const m = new Notification('Yomikomi', { body: reviewText(n), icon: 'icon.svg', tag: 'reviews' }); m.onclick = () => { focus(); m.close(); if (!core || overlay.classList.contains('on')) trainPage(); };
 }
 setInterval(tick, 60e3);
+const HOW = [['off', 'Off'], ['over', 'Over the pixels'], ['beside', 'Beside them']], clearState = () => (set.clear === 'off' ? 'Easier to read than pixels, while you play' : HOW.find(([k]) => k === set.clear)[1]);
+function clearPage(back) {
+  showPage([el('h1', { textContent: 'Clear text' }), el('p', { className: 'tr', textContent: 'Shows each line in a large, sharp font while you play: only Japanese, no pause. The normal help still opens with its own button.' }),
+    choice('Show it', 'clear', HOW, app || phone ? 'You can change this at any time' : `Key ${keyName(set.keys.clear)} turns it on and off`), choice('Large text', 'big', YN),
+    choice('With kanji', 'clearKanji', YN, 'しあいに → 試合に. Needs the help for a line to be there already: prepare the whole game first.'),
+    choice('Also where Claude reads the screen', 'clearAll', YN, 'Games with exact text are instant and free. In others each line takes a moment and costs a little.'),
+    el('p', { className: 'when', textContent: 'Where a game fills in a name that only it knows (○○), the clear text stands beside the original.' })], back);
+}
+function toggleClear() { if (set.clear === 'off') set.clear = set.clearLast; else { set.clearLast = set.clear; set.clear = 'off'; } keep(); clear.again(); if (core) clearly(); toast(set.clear === 'off' ? 'Clear text off' : 'Clear text on'); }
 function settingsPage() {
   const key = el('input', { type: 'password', autocomplete: 'off', value: set.apiKey, placeholder: 'sk-ant-…', ariaLabel: 'Claude API key' }); key.oninput = () => { set.apiKey = key.value.trim(); keep(); };
   const vol = el('input', { type: 'range', min: 0, max: 1, step: 0.05, value: set.volume, ariaLabel: 'Volume' }); vol.oninput = () => { set.volume = +vol.value; if (gain) gain.gain.value = set.volume; keep(); };
@@ -502,6 +526,7 @@ function settingsPage() {
     choice('Translate into', 'lang', [['en', 'English'], ['fr', 'French'], ['both', 'Both']]),
     el('div', { className: 'set col' }, 'Claude API key', el('small', { textContent: 'Kept on this device and sent only to Claude.' }), key),
     choice('Prepare help while I play', 'ahead', [['auto', 'When I use it often'], ['always', 'Always'], ['off', 'Never']], 'Faster, but also pays for text you skip'),
+    row('Clear text', () => clearPage(settingsPage), clearState()),
     choice('Model', 'model', [['claude-haiku-5-5', 'Haiku 5.5 (fast)'], ['claude-sonnet-5-6', 'Sonnet 5.6 (stronger)']], 'Sonnet costs much more per screen'),
     choice('Panel position', 'panel', [['bottom', 'Bottom'], ['top', 'Top'], ['auto', 'Away from the text']], 'Retroid screen'), choice('Panel side', 'side', [['right', 'Right'], ['left', 'Left']], 'Phone sideways'),
     choice('Pause while reading on two screens', 'thorPause', YN), choice('Swap A with B, X with Y', 'swap', YN, 'For controllers with the other layout'), choice('Button hints', 'hints', YN), choice('Large text', 'big', YN), choice('Demo on the start screen', 'demo', YN), el('div', { className: 'set' }, 'Volume', vol), app || phone ? null : row('Change keys', () => keysDialog()), row('Backup', backupPage, 'Save or restore your progress and words'), el('p', { className: 'when', textContent: `Version ${VERSION}${speed.ms ? `. The game takes ${speed.ms.toFixed(1)} ms per frame; under 16 is full speed.` : ''}` }), studio()].filter(Boolean), goBack);
@@ -535,7 +560,7 @@ async function restoreFile(f) {
       const { apiKey, wkToken, device } = set; Object.assign(set, b.settings, { apiKey, wkToken, device }); keep(); words = new Map((await db.all('words')).map((w) => [w.id, w])); ctx.clearRect(0, 0, canvas.width, canvas.height); render(); await home(); toast('Backup restored');
     })], backupPage);
 }
-const KEYS = [['step', 'Read, step by step (R2)'], ['full', 'Show everything (L2)'], ['older', 'Earlier dialogue'], ['newer', 'Later dialogue'], ['review', 'Review the scene (L3)'], ['menu', 'Menu'], ['a', 'A'], ['b', 'B'], ['x', 'X'], ['y', 'Y'], ['l', 'L'], ['r', 'R'], ['start', 'Start'], ['select', 'Select'], ['up', 'Up'], ['down', 'Down'], ['left', 'Left'], ['right', 'Right']];
+const KEYS = [['step', 'Read, step by step (R2)'], ['full', 'Show everything (L2)'], ['older', 'Earlier dialogue'], ['newer', 'Later dialogue'], ['review', 'Review the scene (L3)'], ['clear', 'Clear text on or off'], ['menu', 'Menu'], ['a', 'A'], ['b', 'B'], ['x', 'X'], ['y', 'Y'], ['l', 'L'], ['r', 'R'], ['start', 'Start'], ['select', 'Select'], ['up', 'Up'], ['down', 'Down'], ['left', 'Left'], ['right', 'Right']];
 let binding = null;
 function keysDialog() {
   const d = $('#keys'); d.replaceChildren(el('h2', { textContent: 'Keys' }), el('p', { textContent: 'Click a key, then press the one you want. Controllers work too: R2 and L2 open the help, the right stick goes back through dialogue.' }),
@@ -553,6 +578,7 @@ function releaseAll() { for (const s of Object.values(held)) for (const b of s) 
 function nudge(v, d) { if (v.type === 'range') { v.value = +v.value + d * v.step; v.dispatchEvent(new Event('input')); } else { v.selectedIndex = (v.selectedIndex + d + v.options.length) % v.options.length; v.dispatchEvent(new Event('change')); } }
 function choose1(v) { if (v?.tagName === 'SELECT') nudge(v, 1); else if (app && /INPUT|TEXTAREA/.test(v?.tagName)) app.keyboard(); else if (app && v?.target === '_blank') app.open(v.href); else v?.click?.(); }
 function act(b) { // one press
+  if (b === 'clear') { if (core && !overlay.classList.contains('on')) toggleClear(); return; }
   if (b === 'review') { if (core && !overlay.classList.contains('on')) { if (view.open) close(); reviewPage(); } return; }
   if (b === 'menu') { if (overlay.classList.contains('on')) { if (backTo) backTo(); else app?.leave(); } else menu(); return; }
   if (overlay.classList.contains('on')) {

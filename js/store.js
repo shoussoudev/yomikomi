@@ -27,8 +27,8 @@ export const historyOf = (game) => req('history', 'readonly', (o) => o.index('ga
 const KEY = 'yomikomi:settings';
 export const defaults = {
   device: 'rp2s', lang: 'en', ahead: 'auto', panel: 'bottom', side: 'right', hints: true, big: false, thorPause: false, volume: 0.6,
-  apiKey: '', wkToken: '', rubyKnown: false, daily: '10', decks: [], level: '', remind: false, demo: true, tiles: '', swap: false, model: 'claude-haiku-5-5',
-  keys: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', a: 'KeyX', b: 'KeyZ', x: 'KeyS', y: 'KeyA', l: 'KeyQ', r: 'KeyW', start: 'Enter', select: 'ShiftRight', step: 'Space', full: 'KeyF', older: 'BracketLeft', newer: 'BracketRight', menu: 'Escape', review: 'KeyV' },
+  apiKey: '', wkToken: '', rubyKnown: false, daily: '10', decks: [], level: '', remind: false, demo: true, tiles: '', swap: false, clear: 'off', clearLast: 'over', clearAll: false, clearKanji: false, model: 'claude-haiku-5-5',
+  keys: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', a: 'KeyX', b: 'KeyZ', x: 'KeyS', y: 'KeyA', l: 'KeyQ', r: 'KeyW', start: 'Enter', select: 'ShiftRight', step: 'Space', full: 'KeyF', older: 'BracketLeft', newer: 'BracketRight', menu: 'Escape', review: 'KeyV', clear: 'KeyC' },
   pad: { step: 7, full: 6 },
 };
 export function loadSettings() {
