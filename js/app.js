@@ -16,7 +16,7 @@ import { pages, LEVELS } from './words.js';
 import { clearText, Place, extent, lit, letters, withKanji } from './clear.js';
 import { phone, work, onInstall, installRow, backButton, reminders, badge } from './phone.js';
 
-const VERSION = '2027-01-02.4'; // keep the same as version.txt
+const VERSION = '2027-01-02.5'; // keep the same as version.txt
 const set = db.loadSettings();
 const stage = $('#stage'), panel = $('#panel'), overlay = $('#overlay'), canvas = $('#game'), ctx = canvas.getContext('2d', { alpha: false });
 let newer = false; // a newer version is online

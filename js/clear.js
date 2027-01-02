@@ -13,7 +13,11 @@ export function withKanji(text, lines, doubtful = () => false) {
 export function extent(sig, w) {
   let x0 = 1e9, x1 = -1, y0 = 1e9, y1 = -1;
   for (let i = 0; i < sig.length; i++) if (sig[i]) for (let k = 0; k < 8; k++) if (sig[i] >> k & 1) { const p = i * 8 + k, x = p % w, y = (p / w) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-  return x1 < 0 ? null : { x0, x1, y0, y1 };
+  if (x1 < 0) return null;
+  // the sides of a frame are lit from top to bottom; letters are not
+  const on = (x, y) => sig[(y * w + x) >> 3] >> ((y * w + x) & 7) & 1, solid = (x) => { let n = 0; for (let y = y0; y <= y1; y++) n += on(x, y); return n >= (y1 - y0 + 1) * 0.9; }, empty = (x) => { for (let y = y0; y <= y1; y++) if (on(x, y)) return false; return true; };
+  if (y1 - y0 > 9) for (const [k, d] of [['a', 1], ['b', -1]]) { let x = k === 'a' ? x0 : x1; if (!solid(x)) continue; while (x > x0 - 1 && x < x1 + 1 && solid(x)) x += d; while (x > x0 && x < x1 && empty(x)) x += d; if (k === 'a') x0 = x; else x1 = x; }
+  return x0 < x1 ? { x0, x1, y0, y1 } : null;
 }
 // the letters inside a known area, as a picture of their own
 export function letters(rgba, w, h, a) {
@@ -37,6 +41,8 @@ export function roomy(rgba, w, h, a) {
   const c = ground(rgba, w, a).match(/\d+/g); if (!c) return a; const [r, g, b] = c.map(Number), same = (x, y) => { const q = (y * w + x) * 4; return rgba[q] === r && rgba[q + 1] === g && rgba[q + 2] === b; }, o = { ...a, x1: Math.min(w - 1, a.x1), y1: Math.min(h - 1, a.y1) };
   const row = (y) => { for (let x = o.x0; x <= o.x1; x++) if (!same(x, y)) return false; return true; }, col = (x) => { for (let y = o.y0; y <= o.y1; y++) if (!same(x, y)) return false; return true; };
   const grow = (k, d, test, most, end) => { let n = 0; while (n < most && o[k] + d !== end && test(o[k] + d)) { o[k] += d; n++; } if (n < most) o[k] -= d * Math.min(n, 2); }; // keep a little distance from what stopped it
+  // letters can hang a little below or above what was found
+  for (const [k, d] of [['y1', 1], ['y0', -1]]) for (let n = 0; n < 8 && o[k] + d > 0 && o[k] + d < h && !row(o[k] + d); n++) { let all = true; for (let x = o.x0; all && x <= o.x1; x += 3) all = !same(x, o[k] + d); if (all) break; o[k] += d; }
   grow('x1', 1, col, w, w); grow('x0', -1, col, 10, -1); grow('y1', 1, row, 34, h); grow('y0', -1, row, 10, -1); return o;
 }
 // Learns where a game writes: the area whose letters grow while a line is being written. Lines that start at the same height share one area.
