@@ -15,7 +15,7 @@ import { $, el, row, ruby, wordRuby, framed, marked, chooser, YN, ago, studio, l
 import { pages, LEVELS } from './words.js';
 import { phone, work, onInstall, installRow, backButton, reminders, badge } from './phone.js';
 
-const VERSION = '2027-01-02.1'; // keep the same as version.txt
+const VERSION = '2027-01-02.2'; // keep the same as version.txt
 const set = db.loadSettings();
 const stage = $('#stage'), panel = $('#panel'), overlay = $('#overlay'), canvas = $('#game'), ctx = canvas.getContext('2d', { alpha: false });
 let newer = false; // a newer version is online
@@ -655,7 +655,9 @@ async function gamesPage() {
   const plain = (g) => (g.shot ? el('img', { src: g.shot, alt: '' }) : el('span', { className: 'blank', textContent: g.name.replace(/\s*[([].*$/, '') }));
   const picture = (g) => { if (!art) return plain(g); const box = el('span', { className: 'box' }, plain(g)); (async () => {
     if (!g.crc) { const bytes = await db.get('roms', g.id); if (!bytes) return; g.crc = covers.crc(bytes, g.system); await db.put('games', { ...(await db.get('games', g.id)), crc: g.crc }); }
-    const im = el('img', { className: 'cover', alt: '', referrerPolicy: 'no-referrer' }); im.onload = () => box.replaceChildren(im); im.src = covers.url(g); // no cover, or no internet: the plain picture stays
+    const im = el('img', { className: 'cover', alt: '', referrerPolicy: 'no-referrer' }); im.onload = () => box.replaceChildren(el('img', { className: 'behind', alt: '', referrerPolicy: 'no-referrer', src: im.src }), im);
+    // boxes differ in shape: the whole cover is shown, and the same picture, large and soft, fills what is left of the frame
+    im.src = covers.url(g); // no cover, or no internet: the plain picture stays
   })().catch(() => {}); return box; };
   const tile = (g) => el('button', { className: 'tile', onclick: () => openGame(g) }, picture(g), el('span', { className: 'name', textContent: g.name }), marked(el('small'), info(g)));
   const look = list.length ? el('div', { className: 'set' }, el('span', {}, 'Show as'), (() => { const x = el('select', { ariaLabel: 'Show as' }, el('option', { value: '', textContent: 'List' }), el('option', { value: 'cover', textContent: 'Covers' }), el('option', { value: 'shot', textContent: 'Game pictures' })); x.value = set.tiles; x.onchange = () => { set.tiles = x.value; keep(); gamesPage(); }; return x; })()) : null;
