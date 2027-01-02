@@ -15,7 +15,7 @@ import { $, el, row, ruby, wordRuby, framed, marked, chooser, YN, ago, studio, l
 import { pages, LEVELS } from './words.js';
 import { phone, work, onInstall, installRow, backButton, reminders, badge } from './phone.js';
 
-const VERSION = '2027-01-02.2'; // keep the same as version.txt
+const VERSION = '2027-01-02.3'; // keep the same as version.txt
 const set = db.loadSettings();
 const stage = $('#stage'), panel = $('#panel'), overlay = $('#overlay'), canvas = $('#game'), ctx = canvas.getContext('2d', { alpha: false });
 let newer = false; // a newer version is online
@@ -87,7 +87,7 @@ async function choose(name, bytes, demo) {
     game = { id, name: demo ? 'Yomikomi demo' : name.replace(/\.[^.]+$/, ''), system: systemFor(name, bytes), notes: old?.notes ?? startNotes(name), shot: old?.shot || '', crc: old?.crc || '', bytes, used: old?.used || 0, demo: !!demo, ...(old?.best ? { best: old.best } : {}) };
     pack = demo ? { help: await (await fetch('demo/help.json')).json(), page: () => core.ram()[0x10] } : null;
     // older answers profit from newer checks
-    script = known; ready = new Map(help); if (known) for (const [, h] of help) tidy(h, known.names); past = told; for (const e of past) if (e.at && usable(ready.get(e.at))) e.help = ready.get(e.at); view.i = past.length - 1;
+    script = known; ready = new Map(help); if (known) for (const [, h] of help) tidy(h, known.names); past = told; live = null; for (const e of past) if (e.at && usable(ready.get(e.at))) e.help = ready.get(e.at); view.i = past.length - 1;
     if (!demo) await db.putGame(game);
     render(); await menu();
   } catch (e) { console.error(e); toast(e.message || 'This game could not be opened.'); }
@@ -97,7 +97,7 @@ async function launch(state) {
   try {
     const c = await createCore(g.system, g.bytes), save = await db.get('saves', g.id + ':sram'); if (game !== g) return;
     c.setSave(save); if (state) { c.run(); if (!c.loadState(state)) toast('This save could not be loaded.'); }
-    core = c; c.onAudio = pushAudio; watcher = new Watcher((t, grew) => { const n = script?.now(core.ram()); if (n != null) return picture(n, t); remember(t, grew); prepare(past[past.length - 1]); });
+    core = c; c.onAudio = pushAudio; watcher = new Watcher((t, grew) => { const n = showing(); if (n !== null) return picture(n, t); remember(t, grew); prepare(past[past.length - 1]); });
     g.used = Date.now(); if (!g.demo) db.putGame(g);
     releaseAll(); closeOverlay(); render(); toast(g.name);
   } catch (e) { console.error(e); toast(e.message || 'This game could not be started.'); }
@@ -112,13 +112,23 @@ setInterval(keepSave, 5000); addEventListener('visibilitychange', () => { if (do
 
 /* ---------- dialogue history ---------- */
 // Known game: a new speech is noted as soon as the game starts writing it, with its exact text.
-let seen = null;
+let seen = null, live = null; // live: the exact text written last, and for how many frames it has been finished
 function follow() {
-  if (!script) return; const n = script.now(core.ram()); if (n === seen) return; seen = n; if (n === null) return;
+  if (!script) return; const ram = core.ram(), n = script.now(ram);
+  // some games leave the old place in memory: keep the picture of the finished text, to notice when it is gone
+  if (live && script.done) { if (!script.done(ram)) live.n = 0; else if (++live.n === 8 && n !== null && live.e.at === script.list[n].at) { live.t = Date.now(); const t = findText(core.rgba, core.width, core.height); live.sig = t?.sig || null; if (t && live.e === past[past.length - 1]) picture(n, t); } }
+  if (n === seen) return; seen = n; if (n === null) return;
   const v = script.list[n], w = core.width, h = core.height, last = past[past.length - 1];
-  if (last?.at === v.at && Date.now() - last.t < 3000) return;
+  if (last?.at === v.at && Date.now() - last.t < 3000) { live = { e: last, n: 0, sig: null }; return; }
   const e = { id: `${game.id}:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`, game: game.id, t: Date.now(), w, h, top: Math.round(h * 0.62), bottom: h, sig: null, at: v.at, shot: crop(core.rgba, w, h, 0, h, 1), help: ready.get(v.at) || null };
-  push(e); prepare(e);
+  push(e); prepare(e); live = { e, n: 0, sig: null };
+}
+// the exact text on the screen now, or null when there is none or when it has been replaced by something else
+function showing() {
+  const n = script ? script.now(core.ram()) : null; if (n === null || !script.done || live?.e.at !== script.list[n].at || live.n < 8) return n;
+  if (!live.sig) return Date.now() - live.t < 2500 ? n : null;
+  let all = 0, lit = 0; const d = core.rgba; for (let i = 0; i < live.sig.length; i++) if (live.sig[i]) for (let k = 0; k < 8; k++) if (live.sig[i] >> k & 1) { all++; const q = (i * 8 + k) * 4; if (d[q] * 77 + d[q + 1] * 150 + d[q + 2] * 29 > 165 * 256) lit++; }
+  return lit > all * 0.9 ? n : null;
 }
 function picture(n, t) { // the box has finished writing: keep that picture
   const e = past[past.length - 1]; if (!e || e.at !== script.list[n].at) return; Object.assign(e, { top: t.top, bottom: t.bottom, sig: t.sig, shot: crop(core.rgba, t.w, t.h, 0, t.h, 1) }); db.put('history', e); if (view.open && view.live) render();
@@ -136,7 +146,7 @@ function remember(t, grew) {
 }
 function captureNow() {
   if (!core?.rgba) return -1;
-  if (script?.now(core.ram()) != null) { seen = undefined; const at = script.list[script.now(core.ram())].at; if (past[past.length - 1]?.at !== at) follow(); else { seen = script.now(core.ram()); const t = findText(core.rgba, core.width, core.height); if (t) picture(seen, t); } return past.length - 1; }
+  const shown = showing(); if (shown !== null) { const at = script.list[shown].at; if (past[past.length - 1]?.at !== at) { seen = undefined; follow(); } else { seen = shown; const t = findText(core.rgba, core.width, core.height); if (t) picture(seen, t); } return past.length - 1; }
   const t = findText(core.rgba, core.width, core.height), n = past[past.length - 1];
   if (t && n?.sig && compare(n, t) === 'same') return past.length - 1;
   if (t) { sinceAsk = 0; remember(t, watcher.last && compare(watcher.last, t) === 'more'); watcher.last = t; return past.length - 1; }
