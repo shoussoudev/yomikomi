@@ -15,7 +15,7 @@ import { $, el, row, ruby, wordRuby, framed, marked, chooser, YN, ago, studio, l
 import { pages, LEVELS } from './words.js';
 import { phone, work, onInstall, installRow, backButton, reminders, badge } from './phone.js';
 
-const VERSION = '2026-12-31.11'; // keep the same as version.txt
+const VERSION = '2027-01-02.1'; // keep the same as version.txt
 const set = db.loadSettings();
 const stage = $('#stage'), panel = $('#panel'), overlay = $('#overlay'), canvas = $('#game'), ctx = canvas.getContext('2d', { alpha: false });
 let newer = false; // a newer version is online
@@ -322,6 +322,32 @@ async function gamePage(g, back = findPage) {
 function jlptLine(ws) { const c = jlpt.cover(ws); return c && el('p', { className: 'tr jlpt', textContent: `With the words of N5 you would know about ${c[5]}% of the kanji words you meet, N4 ${c[4]}%, N3 ${c[3]}%, N2 ${c[2]}%, N1 ${c[1]}%.` }); }
 async function demo() { sound(); await choose('yomi.sfc', new Uint8Array(await (await fetch('demo/yomi.sfc')).arrayBuffer()), true); if (game?.demo && !core) launch(); else closeOverlay(); }
 // The page of the chosen game: before playing, and as the menu while it runs.
+// Can the game's text be found in its file? Looked at once per game, beside the page, so that nothing waits for it.
+const SCAN = 1; let scanner = null, scanning = Promise.resolve();
+const scanOf = (g) => (g.text?.v === SCAN ? g.text : null);
+function scanText(g) {
+  return scanning = scanning.catch(() => {}).then(async () => {
+    const now = await db.get('games', g.id); if (scanOf(now || g)) return Object.assign(g, { text: (now || g).text }).text;
+    const rom = g.bytes || await db.get('roms', g.id); if (!rom) return null;
+    scanner ||= new Worker('js/finder.js', { type: 'module' });
+    const r = await new Promise((ok, no) => { const id = Math.random(); scanner.onmessage = (e) => { if (e.data.id === id) ok(e.data); }; scanner.onerror = () => { scanner = null; no(new Error('scan')); }; scanner.postMessage({ id, rom }); });
+    if (r.error) return null; g.text = { v: SCAN, ok: r.ok, chars: r.chars }; const old = await db.get('games', g.id); if (old) await db.put('games', { ...old, text: g.text }); return g.text;
+  });
+}
+const found = (t) => (t ? (t.ok ? 'Its text was found in the file. Preparing the whole game may become possible, but is not ready yet.' : 'Its text was not found in the file, so the whole game cannot be prepared ahead for now.') : 'Looking for the text in the file…');
+function explain(g, j) {
+  const n = el('p', { className: 'when', textContent: '' }), say = (t) => { n.textContent = `Help works while you play: Claude reads the screen. ${found(t)}${j ? '' : ' There is no level or word list for this game yet.'}`; };
+  say(scanOf(g)); if (!scanOf(g)) scanText(g).then((t) => { if (t) say(t); else n.textContent = 'Help works while you play: Claude reads the screen.'; }, () => { n.textContent = 'Help works while you play: Claude reads the screen.'; }); return n;
+}
+// all games at once
+async function scanPage() {
+  const list = await shelf(), state = (g) => (g.ready ? 'The whole game can be prepared now' : !scanOf(g) ? '…' : g.text.ok ? 'Text found: preparing may come later' : 'Text not found: help while you play only');
+  for (const g of list) { const bytes = await db.get('roms', g.id); g.ready = !!(bytes && gameFor(bytes)); }
+  const top = el('p', { className: 'tr', textContent: '' }), rows = list.map((g) => row(g.name, () => openGame(g), { sys: [g.system], text: state(g) }));
+  const sum = () => { const n = list.filter((g) => g.ready || scanOf(g)).length, ok = list.filter((g) => g.ready || g.text?.ok).length; top.textContent = n < list.length ? `Looking into the files: ${n} of ${list.length}…` : `Text found in ${ok} of ${list.length} ${list.length === 1 ? 'game' : 'games'}.`; }; sum();
+  showPage([el('h1', { textContent: 'Which games can be prepared?' }), top, el('p', { className: 'when', textContent: 'Yomikomi looks for Japanese text inside each game file, on this device. Many games pack their text or store it in their own way; those keep the help while you play.' }), ...rows], gamesPage);
+  for (const [i, g] of list.entries()) { if (!top.isConnected) return; if (g.ready || scanOf(g)) continue; await scanText(g).catch(() => null); marked(rows[i].lastChild, { sys: [g.system], text: scanOf(g) ? state(g) : 'Could not be checked' }); g.text ||= { v: SCAN, ok: false }; sum(); }
+}
 async function menu() {
   if (!game) return home(); if (view.open) close(); main = 'game'; if (!overlay.classList.contains('on')) snap();
   const st = await Promise.all([1, 2, 3].map((n) => db.get('saves', `${game.id}:state${n}`))), run = !!core;
@@ -332,6 +358,7 @@ async function menu() {
   if (j && !j.own && wk.aware()) { const s = await jiten.words(j.id).then(jiten.score).catch(() => null); if (s) about += `. You know ${s.pct}% of its most used words.`; }
   if (script) { const m = new Map(); for (const h of ready.values()) for (const l of h.lines) for (const w of l.words) if (w.c && !dict.problem(w)) m.set(w.d, wk.status(w)); about = `${long(script.list.reduce((n, v) => n + v.text.length, 0))} of dialogue`; if (wk.aware() && m.size) about += `. You know ${Math.round([...m.values()].filter((x) => x === 'known').length / m.size * 100)}% of the ${m.size} words found so far.`; }
   showPage([el('h1', { textContent: script?.title || game.name }), about ? el('p', { className: 'tr about', textContent: about }) : null,
+    script || game.demo ? null : explain(game, j),
     run ? row('Continue', closeOverlay, '', 'main') : row('Play', () => launch(), { sys: [game.system], text: game.used ? `Last played ${ago(game.used)}` : NAMES[game.system] }, 'main'),
     ...(run ? [1, 2, 3].map((n) => el('div', { className: 'two' }, row(`Save ${n}`, async () => { await db.put('saves', { t: Date.now(), data: core.saveState() }, `${game.id}:state${n}`); closeOverlay(); toast(`Saved in ${n}`); }, when(st[n - 1])), row(`Load ${n}`, () => { if (!st[n - 1]) return toast('Nothing saved here yet'); core.loadState(st[n - 1].data); watcher.reset(); closeOverlay(); toast(`Loaded ${n}`); })))
       : st.map((x, i) => x && row(`Play from save ${i + 1}`, () => launch(x.data), when(x)))),
@@ -634,7 +661,7 @@ async function gamesPage() {
   const look = list.length ? el('div', { className: 'set' }, el('span', {}, 'Show as'), (() => { const x = el('select', { ariaLabel: 'Show as' }, el('option', { value: '', textContent: 'List' }), el('option', { value: 'cover', textContent: 'Covers' }), el('option', { value: 'shot', textContent: 'Game pictures' })); x.value = set.tiles; x.onchange = () => { set.tiles = x.value; keep(); gamesPage(); }; return x; })()) : null;
   showPage([el('h1', { textContent: 'Start a game' }), list.length ? null : el('p', { className: 'tr', textContent: 'Your games appear here. They stay on this device.' }),
     ...(set.tiles && list.length ? [el('div', { className: 'tiles' + (art ? ' art' : '') }, ...list.map(tile), el('button', { className: 'tile', onclick: () => addPage() }, el('span', { className: 'blank plus', textContent: '+' }), el('span', { className: 'name', textContent: 'Add games' })))]
-      : [...list.map((g) => row(g.name, () => openGame(g), info(g), 'game')), row('+ Add games', () => addPage(), 'Files, or a whole folder')]), look, art && list.length ? el('p', { className: 'when', textContent: 'Covers come from the libretro thumbnails collection on the internet, which can see which covers are asked for. They belong to the games\' publishers.' }) : null].filter(Boolean), home);
+      : [...list.map((g) => row(g.name, () => openGame(g), info(g), 'game')), row('+ Add games', () => addPage(), 'Files, or a whole folder')]), list.length ? row('Which games can be prepared?', () => scanPage(), 'Looks for the text inside your game files') : null, look, art && list.length ? el('p', { className: 'when', textContent: 'Covers come from the libretro thumbnails collection on the internet, which can see which covers are asked for. They belong to the games\' publishers.' }) : null].filter(Boolean), home);
 }
 const GAME = /\.(sfc|smc|swc|fig|nes|zip)$/i, size = (n) => (n < 1e6 ? Math.max(1, Math.round(n / 1e3)) + ' KB' : Math.round(n / 1e6) + ' MB');
 const addPage = () => showPage([el('h1', { textContent: 'Add games' }), el('p', { className: 'tr', textContent: 'Yomikomi plays games of these consoles for now:' }), plays(), row('Choose files', () => pickFile('file'), '.nes, .sfc or .smc, also inside a .zip', 'main'), app || 'webkitdirectory' in $('#folder') ? row('Scan a folder', () => pickFile('folder'), 'Also looks in the folders inside it') : null, el('p', { className: 'when', textContent: `${app || phone ? '' : 'You can also drop files onto this page. '}Games are copied into Yomikomi and are never sent anywhere.` }), el('p', { className: 'when', textContent: 'Planned, not ready yet: Game Boy Advance, then PlayStation.' })].filter(Boolean), gamesPage);
